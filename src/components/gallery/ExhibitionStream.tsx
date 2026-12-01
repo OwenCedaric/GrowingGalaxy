@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { PhotoEntry } from '@/types/photo';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import {
     RiCloseLine,
     RiArrowLeftLine,
@@ -144,7 +144,9 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                 <div className="flex items-center gap-2.5 text-xs sm:text-[13px] font-mono text-secondary-text/65 flex-wrap">
                     {photo.date && <span>{photo.date}</span>}
                     {photo.date && <span>·</span>}
-                    <span>{images.length} {images.length === 1 ? 'FRAME' : 'FRAMES'}</span>
+                    <span>
+                        {images.length} {images.length === 1 ? 'FRAME' : 'FRAMES'}
+                    </span>
                     {photo.author && (
                         <>
                             <span>·</span>
@@ -155,7 +157,8 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                         <>
                             <span>·</span>
                             <span className="text-black dark:text-white font-medium">
-                                FRAME {String(activeIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
+                                FRAME {String(activeIndex + 1).padStart(2, '0')} /{' '}
+                                {String(images.length).padStart(2, '0')}
                             </span>
                         </>
                     )}
@@ -284,89 +287,91 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
             )}
 
             {/* Minimalist Fullscreen Lightbox (Follows Light/Dark Mode, rendered in body portal outside all stacking contexts) */}
-            {mounted && createPortal(
-                <AnimatePresence>
-                    {lightboxIndex !== null && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.18 }}
-                            className="fixed inset-0 z-[100] flex items-center justify-center bg-white/98 dark:bg-black/98 backdrop-blur-xl p-4 sm:p-8"
-                            onClick={closeLightbox}
-                        >
-                            {/* Lightbox Controls */}
-                            <div
-                                className="absolute top-0 left-0 right-0 p-5 sm:p-7 flex items-center justify-between z-20 font-mono text-xs text-black/60 dark:text-white/60 select-none"
-                                onClick={(e) => e.stopPropagation()}
+            {mounted &&
+                createPortal(
+                    <AnimatePresence>
+                        {lightboxIndex !== null && (
+                            <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.18 }}
+                                className="fixed inset-0 z-[100] flex items-center justify-center bg-white/98 dark:bg-black/98 backdrop-blur-xl p-4 sm:p-8"
+                                onClick={closeLightbox}
                             >
-                                <div className="flex items-center gap-2">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-black/40 dark:bg-white/40"></span>
-                                    <span>
-                                        {String(lightboxIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
-                                    </span>
+                                {/* Lightbox Controls */}
+                                <div
+                                    className="absolute top-0 left-0 right-0 p-5 sm:p-7 flex items-center justify-between z-20 font-mono text-xs text-black/60 dark:text-white/60 select-none"
+                                    onClick={(e) => e.stopPropagation()}
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-black/40 dark:bg-white/40"></span>
+                                        <span>
+                                            {String(lightboxIndex + 1).padStart(2, '0')} /{' '}
+                                            {String(images.length).padStart(2, '0')}
+                                        </span>
+                                    </div>
+
+                                    <button
+                                        onClick={closeLightbox}
+                                        className="p-2 -mr-2 text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white transition-colors cursor-pointer"
+                                        aria-label="Close Lightbox"
+                                    >
+                                        <RiCloseLine className="w-5 h-5" />
+                                    </button>
                                 </div>
 
-                                <button
-                                    onClick={closeLightbox}
-                                    className="p-2 -mr-2 text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white transition-colors cursor-pointer"
-                                    aria-label="Close Lightbox"
+                                {/* Navigation Arrows in Lightbox */}
+                                {images.length > 1 && (
+                                    <>
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                prevLightbox();
+                                            }}
+                                            className="cursor-pointer absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 text-black/70 hover:text-black dark:text-white/70 dark:hover:text-white transition-colors z-20 backdrop-blur-sm"
+                                            aria-label="Previous Image"
+                                        >
+                                            <RiArrowLeftLine className="w-5 h-5" />
+                                        </button>
+
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                nextLightbox();
+                                            }}
+                                            className="cursor-pointer absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 text-black/70 hover:text-black dark:text-white/70 dark:hover:text-white transition-colors z-20 backdrop-blur-sm"
+                                            aria-label="Next Image"
+                                        >
+                                            <RiArrowRightLine className="w-5 h-5" />
+                                        </button>
+                                    </>
+                                )}
+
+                                {/* Lightbox Image: Adapts perfectly to portrait, landscape, square or panorama */}
+                                <div
+                                    className="relative max-w-full max-h-[85vh] flex flex-col items-center justify-center"
+                                    onClick={(e) => e.stopPropagation()}
                                 >
-                                    <RiCloseLine className="w-5 h-5" />
-                                </button>
-                            </div>
-
-                            {/* Navigation Arrows in Lightbox */}
-                            {images.length > 1 && (
-                                <>
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            prevLightbox();
-                                        }}
-                                        className="cursor-pointer absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 text-black/70 hover:text-black dark:text-white/70 dark:hover:text-white transition-colors z-20 backdrop-blur-sm"
-                                        aria-label="Previous Image"
-                                    >
-                                        <RiArrowLeftLine className="w-5 h-5" />
-                                    </button>
-
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            nextLightbox();
-                                        }}
-                                        className="cursor-pointer absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 text-black/70 hover:text-black dark:text-white/70 dark:hover:text-white transition-colors z-20 backdrop-blur-sm"
-                                        aria-label="Next Image"
-                                    >
-                                        <RiArrowRightLine className="w-5 h-5" />
-                                    </button>
-                                </>
-                            )}
-
-                            {/* Lightbox Image: Adapts perfectly to portrait, landscape, square or panorama */}
-                            <div
-                                className="relative max-w-full max-h-[85vh] flex flex-col items-center justify-center"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <AnimatePresence mode="wait">
-                                    <motion.img
-                                        key={`lightbox-${lightboxIndex}`}
-                                        src={images[lightboxIndex].url}
-                                        alt={images[lightboxIndex].alt || name}
-                                        initial={{ opacity: 0, scale: 0.98 }}
-                                        animate={{ opacity: 1, scale: 1 }}
-                                        exit={{ opacity: 0, scale: 0.98 }}
-                                        transition={{ duration: 0.15 }}
-                                        referrerPolicy="no-referrer"
-                                        className="max-w-[92vw] max-h-[85vh] w-auto h-auto object-contain select-none shadow-2xl shadow-black/10 dark:shadow-none"
-                                    />
-                                </AnimatePresence>
-                            </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>,
-                document.body
-            )}
+                                    <AnimatePresence mode="wait">
+                                        <motion.img
+                                            key={`lightbox-${lightboxIndex}`}
+                                            src={images[lightboxIndex].url}
+                                            alt={images[lightboxIndex].alt || name}
+                                            initial={{ opacity: 0, scale: 0.98 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            exit={{ opacity: 0, scale: 0.98 }}
+                                            transition={{ duration: 0.15 }}
+                                            referrerPolicy="no-referrer"
+                                            className="max-w-[92vw] max-h-[85vh] w-auto h-auto object-contain select-none shadow-2xl shadow-black/10 dark:shadow-none"
+                                        />
+                                    </AnimatePresence>
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>,
+                    document.body,
+                )}
         </div>
     );
 };

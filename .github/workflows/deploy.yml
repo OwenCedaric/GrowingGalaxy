@@ -19,20 +19,20 @@ jobs:
     
     strategy:
       matrix:
-        wranglerVersion: ['3.114.12']
-        nodeVersion: ['24']
+        wranglerVersion: ['4.151.2']
+        nodeVersion: ['26']
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+        uses: pnpm/action-setup@v6
         with:
           version: 10
           
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.nodeVersion }}
           cache: 'pnpm'
@@ -40,8 +40,14 @@ jobs:
       - name: Install Dependencies
         run: pnpm install
 
+      - name: Type Check
+        run: pnpm run check
+
+      - name: Lint
+        run: pnpm run lint
+
       - name: Cache Astro Build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: node_modules/.astro
           key: ${{ runner.os }}-astro-build-${{ hashFiles('src/**') }}
@@ -173,7 +179,7 @@ jobs:
           fi
 
       - name: Deploy Worker & Static Assets
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

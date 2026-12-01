@@ -1,49 +1,27 @@
 ---
-import { getCollection } from "astro:content";
-import type { CollectionEntry } from "astro:content";
-import type {
-    GetStaticPaths,
-    InferGetStaticPropsType,
-} from "astro";
-import Layout from "@/layouts/Layout.astro";
-import FadeContent from "@/components/ui/FadeContent";
-import TextReveal from "@/components/ui/TextReveal";
-import SpotlightCard from "@/components/ui/SpotlightCard";
-import { SITE_CONFIG } from "@/config";
-import {
-    RiGithubLine,
-    RiArrowRightUpLine,
-} from "@remixicon/react";
+import { getCollection } from 'astro:content';
+import type { CollectionEntry } from 'astro:content';
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import Layout from '@/layouts/Layout.astro';
+import FadeContent from '@/components/ui/FadeContent';
+import TextReveal from '@/components/ui/TextReveal';
+import SpotlightCard from '@/components/ui/SpotlightCard';
+import { SITE_CONFIG } from '@/config';
+import { RiGithubLine, RiArrowRightUpLine } from '@remixicon/react';
 
-type ProjectEntry =
-    CollectionEntry<"projects">;
+type ProjectEntry = CollectionEntry<'projects'>;
 
-export const getStaticPaths =
-    (async ({
-        paginate,
-    }) => {
-        const projects = (
-            await getCollection("projects")
-        ).sort(
-            (
-                a: ProjectEntry,
-                b: ProjectEntry,
-            ) =>
-                a.data.title.localeCompare(
-                    b.data.title,
-                ),
-        );
+export const getStaticPaths = (async ({ paginate }) => {
+    const projects = (await getCollection('projects')).sort((a: ProjectEntry, b: ProjectEntry) =>
+        a.data.title.localeCompare(b.data.title),
+    );
 
-        return paginate(projects, {
-            pageSize:
-                SITE_CONFIG.projectsPerPage,
-        });
-    }) satisfies GetStaticPaths;
+    return paginate(projects, {
+        pageSize: SITE_CONFIG.projectsPerPage,
+    });
+}) satisfies GetStaticPaths;
 
-type Props =
-    InferGetStaticPropsType<
-        typeof getStaticPaths
-    >;
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { page } = Astro.props;
 
@@ -67,27 +45,18 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
 }
 ---
 
-<Layout
-    title={`PROJECTS // ${SITE_CONFIG.title}`}
-    description="A showcase of tools, designs, and experiments."
->
-    <div
-        class="max-w-6xl mx-auto w-full pt-2 sm:pt-4 md:pt-8 pb-16 sm:pb-20"
-    >
+<Layout title={`PROJECTS // ${SITE_CONFIG.title}`} description="A showcase of tools, designs, and experiments.">
+    <div class="max-w-6xl mx-auto w-full pt-2 sm:pt-4 md:pt-8 pb-16 sm:pb-20">
         <!-- Background Reveal Watermark -->
-        <div
-            class="hidden md:flex fixed top-0 right-0 h-screen z-[-10] select-none pointer-events-none overflow-hidden items-center justify-center"
-        >
+        <div class="hidden md:flex fixed top-0 right-0 h-screen z-[-10] select-none pointer-events-none overflow-hidden items-center justify-center">
             <TextReveal
-                client:load
+                client:visible
                 text="Projects"
                 type="char"
                 className="font-bold text-black/[0.03] dark:text-white/[0.10] text-[8vh] sm:text-[10vh] lg:text-[18vh] leading-none whitespace-nowrap"
                 style={{
-                    writingMode:
-                        "vertical-rl",
-                    textOrientation:
-                        "mixed",
+                    writingMode: 'vertical-rl',
+                    textOrientation: 'mixed',
                 }}
             />
         </div>
@@ -108,7 +77,8 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
                 </h1>
 
                 <p class="text-[13px] sm:text-base text-secondary-text dark:text-gray-400 font-light leading-relaxed mb-4 sm:mb-6 max-w-md">
-                    Curated digital instruments, open-source systems, and experimental craft exploring the intersection of architecture, code, and aesthetics.
+                    Curated digital instruments, open-source systems, and experimental craft exploring the intersection
+                    of architecture, code, and aesthetics.
                 </p>
 
                 <div class="text-[11px] sm:text-xs font-mono text-gray-500 dark:text-gray-400 uppercase tracking-widest">
@@ -118,132 +88,108 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
 
             <!-- Right Column: Projects Stack (~60%) -->
             <div class="w-full lg:w-7/12 flex-1 flex flex-col gap-3.5 sm:gap-4">
-                {
-                    page.data.map(
-                        (
-                            entry: ProjectEntry,
-                            index: number,
-                        ) => (
-                            <FadeContent
-                                client:visible
-                                delay={
-                                    index * 60
-                                }
-                                duration={
-                                    500
-                                }
-                                blur={
-                                    true
-                                }
-                            >
-                                <SpotlightCard
-                                    client:visible
-                                    className="p-4 sm:p-5 relative group border border-transparent dark:border-white/[0.08] dark:hover:border-white/20 dark:bg-white/[0.015] dark:hover:bg-white/[0.035] transition-all duration-300"
-                                >
-                                    {/* Stretched main link for the entire card */}
-                                    {(entry.data.url || entry.data.github) && (
-                                        <a
-                                            href={entry.data.url || entry.data.github}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="absolute inset-0 z-20 cursor-pointer rounded-xl"
-                                            aria-label={`View ${entry.data.title}`}
-                                        />
-                                    )}
+                {page.data.map((entry: ProjectEntry, index: number) => (
+                    <FadeContent client:visible delay={index * 60} duration={500} blur={true}>
+                        <SpotlightCard
+                            client:visible
+                            className="p-4 sm:p-5 relative group border border-transparent dark:border-white/[0.08] dark:hover:border-white/20 dark:bg-white/[0.015] dark:hover:bg-white/[0.035] transition-all duration-300"
+                        >
+                            {/* Stretched main link for the entire card */}
+                            {(entry.data.url || entry.data.github) && (
+                                <a
+                                    href={entry.data.url || entry.data.github}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="absolute inset-0 z-20 cursor-pointer rounded-xl"
+                                    aria-label={`View ${entry.data.title}`}
+                                />
+                            )}
 
-                                    <div class="flex flex-col gap-2.5 sm:gap-3 relative z-30 pointer-events-none">
-                                        <!-- Top Row: Title & Auto-derived Domain/Repo + Action Buttons -->
-                                        <div class="flex items-start justify-between gap-3">
-                                            <div class="min-w-0">
-                                                <h2 class="text-sm sm:text-base font-medium tracking-wide text-primary-text dark:text-white group-hover:text-black dark:group-hover:text-white transition-colors truncate">
-                                                    {entry.data.title}
-                                                </h2>
+                            <div class="flex flex-col gap-2.5 sm:gap-3 relative z-30 pointer-events-none">
+                                <!-- Top Row: Title & Auto-derived Domain/Repo + Action Buttons -->
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <h2 class="text-sm sm:text-base font-medium tracking-wide text-primary-text dark:text-white group-hover:text-black dark:group-hover:text-white transition-colors truncate">
+                                            {entry.data.title}
+                                        </h2>
 
-                                                {/* Auto-derived Hostname or Repo */}
-                                                {getProjectSubtitle(entry.data) && (
-                                                    <p class="font-mono text-[11px] text-secondary-text dark:text-zinc-400 group-hover:text-secondary-text/90 dark:group-hover:text-zinc-200 transition-colors truncate mt-0.5">
-                                                        {getProjectSubtitle(entry.data)}
-                                                    </p>
-                                                )}
-                                            </div>
-
-                                            <!-- Action buttons (GitHub / External Link) -->
-                                            <div class="flex items-center gap-1 shrink-0 pt-0.5">
-                                                {entry.data.github && (
-                                                    <div class="pointer-events-auto relative z-30">
-                                                        <a
-                                                            href={entry.data.github}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            class="p-1.5 -mr-1 rounded-lg text-secondary-text/80 dark:text-zinc-300 hover:text-black dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors inline-flex items-center justify-center"
-                                                            title="Source Code"
-                                                            aria-label={`Source Code for ${entry.data.title}`}
-                                                        >
-                                                            <RiGithubLine size={17} />
-                                                        </a>
-                                                    </div>
-                                                )}
-                                                {entry.data.url && (
-                                                    <div class="text-secondary-text/60 dark:text-zinc-400 group-hover:text-black dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-300 ml-1">
-                                                        <RiArrowRightUpLine size={16} />
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        <!-- Project Description -->
-                                        {entry.data.description && (
-                                            <p class="text-[13px] sm:text-sm font-light text-secondary-text dark:text-zinc-300 group-hover:text-primary-text/90 dark:group-hover:text-zinc-200 leading-relaxed transition-colors">
-                                                {entry.data.description}
+                                        {/* Auto-derived Hostname or Repo */}
+                                        {getProjectSubtitle(entry.data) && (
+                                            <p class="font-mono text-[11px] text-secondary-text dark:text-zinc-400 group-hover:text-secondary-text/90 dark:group-hover:text-zinc-200 transition-colors truncate mt-0.5">
+                                                {getProjectSubtitle(entry.data)}
                                             </p>
                                         )}
                                     </div>
-                                </SpotlightCard>
-                            </FadeContent>
-                        ),
-                    )
-                }
 
-                {
-                    page.data.length === 0 && (
-                        <div class="text-secondary-text py-12 px-4 border border-dashed border-black/10 dark:border-white/10 rounded-xl text-center">
-                            <p class="text-xs sm:text-sm font-mono opacity-70">
-                                // NO ACTIVE PROJECTS REGISTERED
-                            </p>
-                        </div>
-                    )
-                }
+                                    <!-- Action buttons (GitHub / External Link) -->
+                                    <div class="flex items-center gap-1 shrink-0 pt-0.5">
+                                        {entry.data.github && (
+                                            <div class="pointer-events-auto relative z-30">
+                                                <a
+                                                    href={entry.data.github}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="p-1.5 -mr-1 rounded-lg text-secondary-text/80 dark:text-zinc-300 hover:text-black dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors inline-flex items-center justify-center"
+                                                    title="Source Code"
+                                                    aria-label={`Source Code for ${entry.data.title}`}
+                                                >
+                                                    <RiGithubLine size={17} />
+                                                </a>
+                                            </div>
+                                        )}
+                                        {entry.data.url && (
+                                            <div class="text-secondary-text/60 dark:text-zinc-400 group-hover:text-black dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-300 ml-1">
+                                                <RiArrowRightUpLine size={16} />
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <!-- Project Description -->
+                                {entry.data.description && (
+                                    <p class="text-[13px] sm:text-sm font-light text-secondary-text dark:text-zinc-300 group-hover:text-primary-text/90 dark:group-hover:text-zinc-200 leading-relaxed transition-colors">
+                                        {entry.data.description}
+                                    </p>
+                                )}
+                            </div>
+                        </SpotlightCard>
+                    </FadeContent>
+                ))}
+
+                {page.data.length === 0 && (
+                    <div class="text-secondary-text py-12 px-4 border border-dashed border-black/10 dark:border-white/10 rounded-xl text-center">
+                        <p class="text-xs sm:text-sm font-mono opacity-70">// NO ACTIVE PROJECTS REGISTERED</p>
+                    </div>
+                )}
 
                 <!-- Pagination Navigation -->
-                {
-                    page.lastPage > 1 && (
-                        <div class="flex justify-between items-center mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-black/5 dark:border-white/5 opacity-60 dark:opacity-80">
-                            {page.url.prev ? (
-                                <a
-                                    href={page.url.prev}
-                                    class="text-xs sm:text-sm font-medium hover:text-black dark:hover:text-white transition-colors"
-                                >
-                                    ← Previous
-                                </a>
-                            ) : (
-                                <span />
-                            )}
-                            <span class="text-[10px] sm:text-xs font-mono">
-                                Page {page.currentPage} of {page.lastPage}
-                            </span>
-                            {page.url.next ? (
-                                <a
-                                    href={page.url.next}
-                                    class="text-xs sm:text-sm font-medium hover:text-black dark:hover:text-white transition-colors"
-                                >
-                                    Next →
-                                </a>
-                            ) : (
-                                <span />
-                            )}
-                        </div>
-                    )
-                }
+                {page.lastPage > 1 && (
+                    <div class="flex justify-between items-center mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-black/5 dark:border-white/5 opacity-60 dark:opacity-80">
+                        {page.url.prev ? (
+                            <a
+                                href={page.url.prev}
+                                class="text-xs sm:text-sm font-medium hover:text-black dark:hover:text-white transition-colors"
+                            >
+                                ← Previous
+                            </a>
+                        ) : (
+                            <span />
+                        )}
+                        <span class="text-[10px] sm:text-xs font-mono">
+                            Page {page.currentPage} of {page.lastPage}
+                        </span>
+                        {page.url.next ? (
+                            <a
+                                href={page.url.next}
+                                class="text-xs sm:text-sm font-medium hover:text-black dark:hover:text-white transition-colors"
+                            >
+                                Next →
+                            </a>
+                        ) : (
+                            <span />
+                        )}
+                    </div>
+                )}
             </div>
         </div>
     </div>

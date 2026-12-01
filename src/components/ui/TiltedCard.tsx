@@ -1,6 +1,6 @@
-import type { SpringOptions } from 'framer-motion';
+import type { SpringOptions } from 'motion/react';
 import React, { useRef, useState } from 'react';
-import { motion, useMotionValue, useSpring } from 'framer-motion';
+import { motion, useMotionValue, useSpring } from 'motion/react';
 
 interface TiltedCardProps {
     imageSrc: React.ComponentProps<'img'>['src'];
@@ -23,7 +23,7 @@ interface TiltedCardProps {
 const springValues: SpringOptions = {
     damping: 30,
     stiffness: 100,
-    mass: 2
+    mass: 2,
 };
 
 export default function TiltedCard({
@@ -41,7 +41,7 @@ export default function TiltedCard({
     showTooltip = true,
     overlayContent = null,
     displayOverlayContent = false,
-    objectFit = 'cover'
+    objectFit = 'cover',
 }: TiltedCardProps) {
     const ref = useRef<HTMLElement>(null);
     const x = useMotionValue(0);
@@ -53,7 +53,7 @@ export default function TiltedCard({
     const rotateFigcaption = useSpring(0, {
         stiffness: 350,
         damping: 30,
-        mass: 1
+        mass: 1,
     });
 
     const [lastY, setLastY] = useState(0);
@@ -98,7 +98,7 @@ export default function TiltedCard({
             className="relative w-full h-full [perspective:800px] flex flex-col items-center justify-center"
             style={{
                 height: containerHeight,
-                width: containerWidth
+                width: containerWidth,
             }}
             onMouseMove={handleMouse}
             onMouseEnter={handleMouseEnter}
@@ -117,7 +117,7 @@ export default function TiltedCard({
                     height: imageHeight,
                     rotateX,
                     rotateY,
-                    scale
+                    scale,
                 }}
             >
                 <motion.img
@@ -127,7 +127,7 @@ export default function TiltedCard({
                     style={{
                         width: imageWidth,
                         height: imageHeight,
-                        objectFit
+                        objectFit,
                     }}
                 />
 
@@ -145,7 +145,7 @@ export default function TiltedCard({
                         x,
                         y,
                         opacity,
-                        rotate: rotateFigcaption
+                        rotate: rotateFigcaption,
                     }}
                 >
                     {captionText}

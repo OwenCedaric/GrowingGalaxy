@@ -29,12 +29,12 @@ const pendingRequests = new Map<string, Promise<RoadNetwork | null>>();
 const OVERPASS_BACKENDS = [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
-    'https://overpass.osm.jp/api/interpreter'
+    'https://overpass.osm.jp/api/interpreter',
 ];
 
 function parseCoordinateStr(coordStr?: string): { lat: number; lon: number } | null {
     if (!coordStr) return null;
-    const parts = coordStr.split(',').map(s => s.trim());
+    const parts = coordStr.split(',').map((s) => s.trim());
     if (parts.length !== 2) return null;
 
     const parsePart = (str: string) => {
@@ -60,7 +60,7 @@ interface CityDelta {
 }
 
 const CITY_DELTAS: Record<string, CityDelta> = {
-    tokyo: { deltaLat: 0.16, deltaLon: 0.20 },
+    tokyo: { deltaLat: 0.16, deltaLon: 0.2 },
     kyoto: { deltaLat: 0.11, deltaLon: 0.11 },
     paris: { deltaLat: 0.12, deltaLon: 0.18 },
     london: { deltaLat: 0.15, deltaLon: 0.24 },
@@ -68,7 +68,7 @@ const CITY_DELTAS: Record<string, CityDelta> = {
     sf: { deltaLat: 0.12, deltaLon: 0.16 },
     'new york': { deltaLat: 0.14, deltaLon: 0.16 },
     nyc: { deltaLat: 0.14, deltaLon: 0.16 },
-    seattle: { deltaLat: 0.14, deltaLon: 0.16 }
+    seattle: { deltaLat: 0.14, deltaLon: 0.16 },
 };
 
 function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityName?: string): RoadBounds {
@@ -92,10 +92,10 @@ function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityNam
                 }
             }
         } else {
-            const cosLat = Math.cos(anchor.lat * Math.PI / 180);
+            const cosLat = Math.cos((anchor.lat * Math.PI) / 180);
             delta = {
                 deltaLat: 0.14,
-                deltaLon: Math.abs(cosLat) > 0.1 ? 0.14 / cosLat : 0.18
+                deltaLon: Math.abs(cosLat) > 0.1 ? 0.14 / cosLat : 0.18,
             };
         }
 
@@ -105,7 +105,7 @@ function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityNam
             minLon: anchor.lon - delta.deltaLon,
             maxLon: anchor.lon + delta.deltaLon,
             centerLat: anchor.lat,
-            centerLon: anchor.lon
+            centerLon: anchor.lon,
         };
     }
 
@@ -122,8 +122,10 @@ function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityNam
     const targetLat = sampleLats[Math.floor(sampleLats.length / 2)];
     const targetLon = sampleLons[Math.floor(sampleLons.length / 2)];
 
-    let minLat = Infinity, maxLat = -Infinity;
-    let minLon = Infinity, maxLon = -Infinity;
+    let minLat = Infinity,
+        maxLat = -Infinity;
+    let minLon = Infinity,
+        maxLon = -Infinity;
     let clusteredCount = 0;
     const maxLatDiff = 0.5;
     const maxLonDiff = 0.5;
@@ -140,8 +142,10 @@ function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityNam
     }
 
     if (clusteredCount < 100) {
-        minLat = Infinity; maxLat = -Infinity;
-        minLon = Infinity; maxLon = -Infinity;
+        minLat = Infinity;
+        maxLat = -Infinity;
+        minLon = Infinity;
+        maxLon = -Infinity;
         for (let i = 0; i < nodesList.length; i++) {
             const node = nodesList[i];
             if (node.lat < minLat) minLat = node.lat;
@@ -157,11 +161,16 @@ function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityNam
         minLon,
         maxLon,
         centerLat: (minLat + maxLat) / 2,
-        centerLon: (minLon + maxLon) / 2
+        centerLon: (minLon + maxLon) / 2,
     };
 }
 
-function buildNetworkFromPlaceData(placeData: any, areaId: number, cityName: string, coordinates?: string): RoadNetwork {
+function buildNetworkFromPlaceData(
+    placeData: any,
+    areaId: number,
+    cityName: string,
+    coordinates?: string,
+): RoadNetwork {
     const nodes = new Map<number, RoadNode>();
     const nodesList: RoadNode[] = [];
 
@@ -187,7 +196,7 @@ function buildNetworkFromPlaceData(placeData: any, areaId: number, cityName: str
         name: placeData.name || cityName,
         nodes,
         ways,
-        bounds
+        bounds,
     };
 }
 
@@ -255,13 +264,15 @@ out skel qt;`;
                     const res = await fetch(backend, {
                         method: 'POST',
                         headers: {
-                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                         },
-                        body: 'data=' + encodeURIComponent(overpassQuery)
+                        body: 'data=' + encodeURIComponent(overpassQuery),
                     });
 
                     if (!res.ok) continue;
-                    const json = await res.json();
+                    const json = (await res.json()) as {
+                        elements?: { type: string; id: number; lat: number; lon: number; nodes?: number[] }[];
+                    };
                     if (!json.elements || !json.elements.length) continue;
 
                     const nodes = new Map<number, RoadNode>();
@@ -286,7 +297,7 @@ out skel qt;`;
                         name: cityName,
                         nodes,
                         ways,
-                        bounds
+                        bounds,
                     };
 
                     roadCache.set(cacheKey, network);

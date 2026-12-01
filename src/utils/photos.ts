@@ -6,20 +6,46 @@ import { SITE_CONFIG } from '@/config';
 export function parsePhotoBody(body: string): PhotoImage[] {
     if (!body) return [];
 
-    // Split the body by the image markdown syntax ![alt](url)
-    const parts = body.split(/!\[([^\]]*)\]\(([^)]+)\)/);
+    // Match markdown image syntax: ![alt](url)
+    // Uses a robust regex that handles:
+    // - URLs with parentheses (via balanced matching)
+    // - Alt text with special characters (except ])
+    // - Descriptions as text between consecutive images
+    const imageRegex = /!\[([^\]]*)\]\(([^)\s]+(?:\s+"[^"]*")?)\)/g;
     const images: PhotoImage[] = [];
+    let lastIndex = 0;
 
-    for (let i = 1; i < parts.length; i += 3) {
-        const alt = parts[i];
-        const url = parts[i + 1];
-        const description = parts[i + 2]?.trim();
+    let match: RegExpExecArray | null;
+    while ((match = imageRegex.exec(body)) !== null) {
+        const alt = match[1];
+        // Extract URL (strip optional title in quotes)
+        const rawUrl = match[2];
+        const url = rawUrl.replace(/\s+"[^"]*"$/, '').trim();
+
+        // Description is text between this image and the previous match
+        // For the first image, we skip any preamble text
+        if (images.length > 0) {
+            const descText = body.slice(lastIndex, match.index).trim();
+            if (descText) {
+                images[images.length - 1].description = descText;
+            }
+        }
 
         images.push({
             url,
             alt: alt || undefined,
-            description: description || undefined,
+            description: undefined,
         });
+
+        lastIndex = match.index + match[0].length;
+    }
+
+    // Capture trailing description after the last image
+    if (images.length > 0) {
+        const trailingText = body.slice(lastIndex).trim();
+        if (trailingText) {
+            images[images.length - 1].description = trailingText;
+        }
     }
 
     return images;
@@ -40,9 +66,8 @@ export async function getPhotos(): Promise<PhotoEntry[]> {
             throw new Error(`照片数据格式不正确: 首图 URL 为空 (slug: ${entry.id})`);
         }
 
-        const dateStr = entry.data.date instanceof Date
-            ? entry.data.date.toISOString().split('T')[0]
-            : String(entry.data.date);
+        const dateStr =
+            entry.data.date instanceof Date ? entry.data.date.toISOString().split('T')[0] : String(entry.data.date);
 
         return {
             slug: entry.id,

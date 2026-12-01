@@ -10,8 +10,8 @@ export const TimeRewindAnimation: React.FC<{ targetDate: string }> = ({ targetDa
     const containerRef = useRef<HTMLDivElement>(null);
     const [hasTriggered, setHasTriggered] = useState(false);
     const [isFinished, setIsFinished] = useState(false);
-    const [currentTime, setCurrentTime] = useState(Date.now());
-    const [diffText, setDiffText] = useState("");
+    const [currentTime, setCurrentTime] = useState(() => Date.now());
+    const [diffText, setDiffText] = useState('');
 
     useEffect(() => {
         const target = new Date(targetDate);
@@ -31,14 +31,14 @@ export const TimeRewindAnimation: React.FC<{ targetDate: string }> = ({ targetDa
             months += 12;
         }
 
-        let timeParts = [];
+        const timeParts = [];
         if (years > 0) timeParts.push(`${years} year${years > 1 ? 's' : ''}`);
         if (months > 0) timeParts.push(`${months} month${months > 1 ? 's' : ''}`);
         if (days > 0) timeParts.push(`${days} day${days > 1 ? 's' : ''}`);
 
-        let textStr = "";
+        let textStr = '';
         if (timeParts.length === 0) {
-            textStr = "This is a story from today.";
+            textStr = 'This is a story from today.';
         } else if (timeParts.length === 1) {
             textStr = `This is a story from ${timeParts[0]} ago.`;
         } else if (timeParts.length === 2) {
@@ -52,18 +52,20 @@ export const TimeRewindAnimation: React.FC<{ targetDate: string }> = ({ targetDa
         setHasTriggered(false);
         setIsFinished(false);
         setCurrentTime(Date.now());
-
     }, [targetDate]);
 
     useEffect(() => {
         if (!containerRef.current || hasTriggered) return;
 
-        const observer = new IntersectionObserver(([entry]) => {
-            if (entry.isIntersecting && !hasTriggered) {
-                setHasTriggered(true);
-                observer.disconnect();
-            }
-        }, { threshold: 0.5 });
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (entry.isIntersecting && !hasTriggered) {
+                    setHasTriggered(true);
+                    observer.disconnect();
+                }
+            },
+            { threshold: 0.5 },
+        );
 
         observer.observe(containerRef.current);
         return () => observer.disconnect();
@@ -100,9 +102,7 @@ export const TimeRewindAnimation: React.FC<{ targetDate: string }> = ({ targetDa
             ref={containerRef}
             className="flex flex-col md:items-end gap-1.5 text-zinc-500 dark:text-zinc-300 font-light"
         >
-            <div className="font-mono text-sm tracking-widest uppercase">
-                {formatTime(currentTime)}
-            </div>
+            <div className="font-mono text-sm tracking-widest uppercase">{formatTime(currentTime)}</div>
             <div
                 className={`text-xs md:text-sm tracking-wide transition-opacity duration-1000 ${isFinished ? 'opacity-100' : 'opacity-0'}`}
                 aria-hidden={!isFinished}

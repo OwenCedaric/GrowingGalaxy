@@ -1,89 +1,107 @@
 ---
 interface Props {
-  headings: { depth: number; slug: string; text: string }[];
+    headings: { depth: number; slug: string; text: string }[];
+    markdownUrl?: string;
 }
 
-const { headings } = Astro.props;
+const { headings, markdownUrl } = Astro.props;
 
 // Filter to only include H2 headings as requested
 const filteredHeadings = headings.filter((h) => h.depth === 2);
 
-import { RiArrowUpLine } from "@remixicon/react";
+import { RiArrowUpLine, RiSketching } from '@remixicon/react';
 ---
 
 <nav class="toc-container" aria-label="Table of Contents">
-  <div class="toc-sticky-wrapper">
-    {filteredHeadings.length > 0 && (
-      <>
-        <div class="toc-header">
-          <span class="toc-line"></span>
-          <span class="toc-title">Contents</span>
-        </div>
-        <ul class="toc-list mb-6">
-          {filteredHeadings.map((heading) => (
-            <li>
-              <a href={`#${heading.slug}`} class="toc-link">
-                <span class="link-text">{heading.text}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </>
-    )}
+    <div class="toc-sticky-wrapper">
+        {markdownUrl && (
+            <div
+                class={`flex-shrink-0 ${filteredHeadings.length > 0 ? 'pb-4 mb-5 border-b border-black/5 dark:border-white/10' : ''}`}
+            >
+                <a
+                    href={markdownUrl}
+                    class="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-secondary-text dark:text-secondary-text-dark opacity-60 hover:opacity-100 hover:text-accent transition-all"
+                    title="View clean Markdown source"
+                >
+                    <RiSketching className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>View as Markdown</span>
+                </a>
+            </div>
+        )}
 
-    {/* Back to Top button - only visible when scrolled */}
-    <div class={`back-to-top-wrapper pt-6 flex-shrink-0 ${filteredHeadings.length > 0 ? 'border-t border-black/5 dark:border-white/10' : ''}`}>
-      <button 
-        id="back-to-top-btn"
-        class="group inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest hover:text-accent transition-colors text-left w-full cursor-pointer"
-      >
-        <span class="transition-transform duration-300 group-hover:-translate-y-0.5">
-          <RiArrowUpLine className="w-3.5 h-3.5" />
-        </span>
-        <span>Top</span>
-      </button>
+        {filteredHeadings.length > 0 && (
+            <>
+                <div class="toc-header">
+                    <span class="toc-line"></span>
+                    <span class="toc-title">Contents</span>
+                </div>
+                <ul class="toc-list mb-6">
+                    {filteredHeadings.map((heading) => (
+                        <li>
+                            <a href={`#${heading.slug}`} class="toc-link">
+                                <span class="link-text">{heading.text}</span>
+                            </a>
+                        </li>
+                    ))}
+                </ul>
+            </>
+        )}
+
+        {/* Back to Top button - only visible when scrolled */}
+        <div
+            class={`back-to-top-wrapper flex-shrink-0 ${filteredHeadings.length > 0 ? 'pt-5 border-t border-black/5 dark:border-white/10' : markdownUrl ? 'pt-3.5' : 'pt-6'}`}
+        >
+            <button
+                id="back-to-top-btn"
+                class="group inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest hover:text-accent transition-colors text-left w-full cursor-pointer"
+            >
+                <span class="transition-transform duration-300 group-hover:-translate-y-0.5">
+                    <RiArrowUpLine className="w-3.5 h-3.5" />
+                </span>
+                <span>Top</span>
+            </button>
+        </div>
     </div>
-  </div>
 </nav>
 
 <script>
-  function setupTOC() {
-    const observerOptions = {
-      root: null,
-      rootMargin: '-10% 0px -80% 0px',
-      threshold: 0
-    };
+    function setupTOC() {
+        const observerOptions = {
+            root: null,
+            rootMargin: '-10% 0px -80% 0px',
+            threshold: 0,
+        };
 
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const id = entry.target.getAttribute('id');
-          document.querySelectorAll('.toc-link').forEach(link => {
-            const isActive = link.getAttribute('href') === `#${id}`;
-            if (isActive) {
-              link.classList.add('active');
-              // Auto-scroll the TOC list to show the active item
-              const list = link.closest('.toc-list');
-              if (list) {
-                // Use scrollIntoView with block: 'nearest' or 'center' 
-                // nearest avoids jumping if it's already visible
-                link.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-              }
-            } else {
-              link.classList.remove('active');
-            }
-          });
-        }
-      });
-    }, observerOptions);
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    const id = entry.target.getAttribute('id');
+                    document.querySelectorAll('.toc-link').forEach((link) => {
+                        const isActive = link.getAttribute('href') === `#${id}`;
+                        if (isActive) {
+                            link.classList.add('active');
+                            // Auto-scroll the TOC list to show the active item
+                            const list = link.closest('.toc-list');
+                            if (list) {
+                                // Use scrollIntoView with block: 'nearest' or 'center'
+                                // nearest avoids jumping if it's already visible
+                                link.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            }
+                        } else {
+                            link.classList.remove('active');
+                        }
+                    });
+                }
+            });
+        }, observerOptions);
 
-    document.querySelectorAll('h2[id]').forEach((h2) => {
-      observer.observe(h2);
-    });
-  }
+        document.querySelectorAll('h2[id]').forEach((h2) => {
+            observer.observe(h2);
+        });
+    }
 
-  // Run on initial load
-  setupTOC();
-  // Run on view transitions
-  document.addEventListener('astro:after-swap', setupTOC);
+    // Run on initial load
+    setupTOC();
+    // Run on view transitions
+    document.addEventListener('astro:after-swap', setupTOC);
 </script>

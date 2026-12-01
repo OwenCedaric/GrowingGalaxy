@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { useTheme } from "@/utils/useTheme";
+import { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { useTheme } from '@/utils/useTheme';
 
 export default function ThemeToggle() {
     const isDark = useTheme();
-    const theme = isDark ? "dark" : "light";
+    const theme = isDark ? 'dark' : 'light';
     const [mounted, setMounted] = useState(false);
 
     useEffect(() => {
@@ -15,28 +15,28 @@ export default function ThemeToggle() {
             // isDark from hook will update automatically because it listens to DOM
         };
 
-        document.addEventListener("astro:after-swap", handlePageSwap);
-        return () => document.removeEventListener("astro:after-swap", handlePageSwap);
+        document.addEventListener('astro:after-swap', handlePageSwap);
+        return () => document.removeEventListener('astro:after-swap', handlePageSwap);
     }, []);
 
-    const applyTheme = (mode: "light" | "dark") => {
-        const isDark = mode === "dark";
+    const applyTheme = (mode: 'light' | 'dark') => {
+        const isDark = mode === 'dark';
 
         // Safari Repaint Fix: Disable transitions briefly
-        document.documentElement.classList.add("theme-transition-disable");
+        document.documentElement.classList.add('theme-transition-disable');
 
-        document.documentElement.classList.toggle("dark", isDark);
+        document.documentElement.classList.toggle('dark', isDark);
 
         // Update theme-color meta tag
-        const themeColor = isDark ? "#0a0a0a" : "#ffffff";
+        const themeColor = isDark ? '#0a0a0a' : '#ffffff';
         let metaThemeColor = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
 
         if (!metaThemeColor) {
-            metaThemeColor = document.createElement("meta");
-            metaThemeColor.name = "theme-color";
+            metaThemeColor = document.createElement('meta');
+            metaThemeColor.name = 'theme-color';
             document.head.appendChild(metaThemeColor);
         }
-        metaThemeColor.setAttribute("content", themeColor);
+        metaThemeColor.setAttribute('content', themeColor);
 
         // Force repaint
         if (document.body) {
@@ -45,13 +45,13 @@ export default function ThemeToggle() {
 
         // Re-enable transitions
         setTimeout(() => {
-            document.documentElement.classList.remove("theme-transition-disable");
+            document.documentElement.classList.remove('theme-transition-disable');
         }, 0);
     };
 
     const toggleTheme = () => {
-        const newTheme = theme === "dark" ? "light" : "dark";
-        localStorage.setItem("theme", newTheme);
+        const newTheme = theme === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('theme', newTheme);
         applyTheme(newTheme);
     };
 
@@ -66,7 +66,7 @@ export default function ThemeToggle() {
             aria-label="Toggle theme"
         >
             <AnimatePresence mode="wait" initial={false}>
-                {theme === "dark" ? (
+                {theme === 'dark' ? (
                     <motion.svg
                         key="sun"
                         initial={{ opacity: 0, rotate: -90, scale: 0.5 }}

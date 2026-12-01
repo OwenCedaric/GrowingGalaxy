@@ -46,7 +46,7 @@ function structuralChunkText(text: string, title: string, targetSize: number) {
         // Extract current header if exists
         const headerMatch = section.match(/^#{1,3}\s+(.+)$/m);
         const currentHeader = headerMatch ? headerMatch[1] : 'Intro';
-        
+
         const paragraphs = section.split(/\n{2,}/);
         let currentChunkText = '';
 
@@ -73,13 +73,13 @@ function structuralChunkText(text: string, title: string, targetSize: number) {
                     commit(currentChunkText);
                     currentChunkText = '';
                 }
-                
+
                 // Split large paragraph into sentences (basic regex for . ! ? and Chinese equivalents)
                 const sentences = cleanPara.split(/([。！？.!?])\s*/);
                 let sentenceBuffer = '';
-                
+
                 for (let i = 0; i < sentences.length; i += 2) {
-                    const sentence = sentences[i] + (sentences[i+1] || '');
+                    const sentence = sentences[i] + (sentences[i + 1] || '');
                     if (sentenceBuffer.length + sentence.length > targetSize && sentenceBuffer.length > 0) {
                         commit(sentenceBuffer);
                         sentenceBuffer = '';
@@ -107,7 +107,7 @@ interface ManifestEntry {
 
 async function main() {
     console.log(`Building index from distribution output (${inputs.blogDir})...`);
-    
+
     const stateDir = path.join(process.cwd(), 'state');
     const manifestPath = path.join(stateDir, 'manifest.json');
     let manifest: Record<string, ManifestEntry> = {};
@@ -126,14 +126,14 @@ async function main() {
         { dirPath: inputs.blogDir, namespace: namespaces.blog },
         { dirPath: inputs.pagesDir, namespace: namespaces.pages },
         { dirPath: (inputs as any).projectsDir, namespace: (namespaces as any).projects },
-        { dirPath: (inputs as any).tracesDir, namespace: (namespaces as any).traces }
+        { dirPath: (inputs as any).tracesDir, namespace: (namespaces as any).traces },
     ];
 
     const inputConfigs = candidateConfigs
         .filter((item): item is { dirPath: string; namespace: string } => Boolean(item.dirPath && item.namespace))
         .map(({ dirPath, namespace }) => ({
             dir: path.join(process.cwd(), dirPath),
-            namespace
+            namespace,
         }));
 
     const fileEntries: { file: string; namespace: string; baseDir: string }[] = [];
@@ -149,7 +149,7 @@ async function main() {
         }
     }
 
-    const allFiles = fileEntries.map(e => e.file);
+    const allFiles = fileEntries.map((e) => e.file);
     console.log(`Found ${allFiles.length} markdown files across collections.`);
 
     const mcpDir = path.join(process.cwd(), outputs.mcpDir);
@@ -171,14 +171,15 @@ async function main() {
     const chunksJson = [];
     const indexJson = [];
     const vectorsNdjson = [];
-    
+
     for (const { file, namespace, baseDir } of fileEntries) {
         const rawContent = await fs.readFile(file, 'utf-8');
         const parsed = matter(rawContent);
-            
+
         // 使用相对路径保留子目录结构，并统一转换为正斜杠
         const extension = path.extname(file);
-        const filename = path.relative(baseDir, file)
+        const filename = path
+            .relative(baseDir, file)
             .replace(/\.(md|mdx)$/, '')
             .split(path.sep)
             .join('/');
@@ -191,7 +192,7 @@ async function main() {
 
         const currentHash = hashText(rawContent);
 
-        const url = `/raw/${namespace}/${filename}${extension}`;
+        const url = `/raw/${namespace}/${filename}.md`;
         let canonical_url: string;
         if (namespace === namespaces.blog) {
             canonical_url = `/blog/${filename}`;
@@ -203,13 +204,13 @@ async function main() {
             canonical_url = `/${filename}`;
         }
         canonical_url = canonical_url.replace(/\/+/g, '/');
-        
+
         indexJson.push({
             id,
             title: parsed.data.title || path.basename(filename),
             url,
             canonical_url,
-            namespace
+            namespace,
         });
 
         // 对比 Hash
@@ -254,9 +255,9 @@ async function main() {
         for (let i = 0; i < textChunks.length; i++) {
             const chunkId = `${id}-chunk-${i}`;
             const text = textChunks[i];
-            
+
             newChunkIds.push(chunkId);
-            
+
             const output = await modelExtractor(text, { pooling, normalize });
             const vector = Array.from(output.data);
 
@@ -264,13 +265,15 @@ async function main() {
             chunksJson.push(chunkData);
 
             // Vectorize 强制要求 metadata 总大小不超过限制，保证 text 长度安全
-            vectorsNdjson.push(JSON.stringify({
-                id: chunkId,
-                values: vector,
-                metadata: { doc_id: id, url, canonical_url, namespace, text: text }
-            }));
+            vectorsNdjson.push(
+                JSON.stringify({
+                    id: chunkId,
+                    values: vector,
+                    metadata: { doc_id: id, url, canonical_url, namespace, text: text },
+                }),
+            );
         }
-        
+
         newManifest[id] = { hash: currentHash, chunk_ids: newChunkIds };
         console.log(`Processed ${file} -> ${textChunks.length} chunks`);
     }
@@ -305,25 +308,23 @@ async function main() {
     // Filter out chunks from files that were updated or deleted
     // Logic: Keep existing chunks if their doc_id is in newManifest and the file hasn't changed.
     const finalChunks = [
-        ...allChunks.filter(c => {
+        ...allChunks.filter((c) => {
             const entry = newManifest[c.doc_id];
             if (!entry) return false;
             // find the file for this doc_id
-            const file = allFiles.find(f => f.includes(c.doc_id));
+            const file = allFiles.find((f) => f.includes(c.doc_id));
             if (!file) return false;
             return hashText(fsSync.readFileSync(file, 'utf-8')) === entry.hash;
         }),
-        ...chunksJson
+        ...chunksJson,
     ];
 
     // Remove duplicates by ID
-    const uniqueChunks = Array.from(new Map(finalChunks.map(c => [c.id, c])).values());
+    const uniqueChunks = Array.from(new Map(finalChunks.map((c) => [c.id, c])).values());
 
-    if (indexJson.length > 0)
-        await writeAsset(outputs.indexFile, JSON.stringify(indexJson, null, 2));
-    if (uniqueChunks.length > 0)
-        await writeAsset(outputs.chunksFile, JSON.stringify(uniqueChunks, null, 2));
-    
+    if (indexJson.length > 0) await writeAsset(outputs.indexFile, JSON.stringify(indexJson, null, 2));
+    if (uniqueChunks.length > 0) await writeAsset(outputs.chunksFile, JSON.stringify(uniqueChunks, null, 2));
+
     // 如果没有增量数据，空写可能破坏 ndjson
     if (vectorsNdjson.length > 0) {
         await fs.writeFile(path.join(process.cwd(), outputs.vectorsFile), vectorsNdjson.join('\n'));
