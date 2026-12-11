@@ -7,14 +7,13 @@ import FadeContent from '@/components/ui/FadeContent';
 import TextReveal from '@/components/ui/TextReveal';
 import SpotlightCard from '@/components/ui/SpotlightCard';
 import { SITE_CONFIG } from '@/config';
+import { sortProjects } from '@/utils/project-pagination';
 import { RiGithubLine, RiArrowRightUpLine } from '@remixicon/react';
 
 type ProjectEntry = CollectionEntry<'projects'>;
 
 export const getStaticPaths = (async ({ paginate }) => {
-    const projects = (await getCollection('projects')).sort((a: ProjectEntry, b: ProjectEntry) =>
-        a.data.title.localeCompare(b.data.title),
-    );
+    const projects = sortProjects(await getCollection('projects'));
 
     return paginate(projects, {
         pageSize: SITE_CONFIG.projectsPerPage,

@@ -178,6 +178,7 @@ export async function buildRawMarkdownResponse(
     entry: RawMarkdownEntry,
     baseDir: string,
     collection: string,
+    projectPage?: number,
 ): Promise<Response> {
     let rawContent: string | undefined;
 
@@ -222,8 +223,8 @@ export async function buildRawMarkdownResponse(
     const cleanedBody = stripMdxToMarkdown(body);
     const cleanMarkdown = matter.stringify(cleanedBody, data);
 
-    const supplementedContent = supplementMCPMeta(cleanMarkdown, entry.id, collection, '.md');
-    const canonicalUrl = getCanonicalUrl(collection, entry.id);
+    const supplementedContent = supplementMCPMeta(cleanMarkdown, entry.id, collection, '.md', projectPage);
+    const canonicalUrl = getCanonicalUrl(collection, entry.id, projectPage);
 
     return new Response('\uFEFF' + supplementedContent, {
         headers: {

@@ -4,7 +4,10 @@ import matter from 'gray-matter';
 
 // Helper to remove emojis
 function removeEmojis(str: string): string {
-    return str.replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F200}-\u{1F2FF}\u{1F900}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '');
+    return str.replace(
+        /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F200}-\u{1F2FF}\u{1F900}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
+        '',
+    );
 }
 
 async function walkDir(dir: string, fileList: string[] = []) {
@@ -19,14 +22,14 @@ async function walkDir(dir: string, fileList: string[] = []) {
                 fileList.push(filePath);
             }
         }
-    } catch (err) { }
+    } catch {}
     return fileList;
 }
 
 async function main() {
     const blogDir = path.join(process.cwd(), 'src/content/blog');
     const pagesDir = path.join(process.cwd(), 'src/content/pages');
-    
+
     // Cleanup: Rename "copy" files if any
     const rawFiles = await walkDir(blogDir);
     for (const f of rawFiles) {
@@ -42,21 +45,22 @@ async function main() {
         }
     }
 
-    const allFiles = [
-        ...(await walkDir(blogDir)),
-        ...(await walkDir(pagesDir))
-    ];
+    const allFiles = [...(await walkDir(blogDir)), ...(await walkDir(pagesDir))];
 
     for (const filePath of allFiles) {
         const raw = await fs.readFile(filePath, 'utf-8');
         const parsed = matter(raw);
         let updated = false;
-        
+
         const namespace = filePath.includes('/blog/') || filePath.includes('\\blog\\') ? 'blog' : 'pages';
         const baseDir = namespace === 'blog' ? blogDir : pagesDir;
-        const slug = path.relative(baseDir, filePath).replace(/\.(md|mdx)$/, '').replace(' copy', '').split(path.sep).join('/');
-        const basename = path.basename(slug);
-        
+        const slug = path
+            .relative(baseDir, filePath)
+            .replace(/\.(md|mdx)$/, '')
+            .replace(' copy', '')
+            .split(path.sep)
+            .join('/');
+
         // Remove emojis from Title and Description
         if (parsed.data.title) {
             const cleanTitle = removeEmojis(parsed.data.title).trim();

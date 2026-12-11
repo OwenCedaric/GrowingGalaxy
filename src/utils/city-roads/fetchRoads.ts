@@ -1,4 +1,4 @@
-import { decodePbf } from './place';
+import { decodePbf, type PlaceData } from './place';
 import { resolveAreaId } from './areaLookup';
 
 export interface RoadNode {
@@ -168,7 +168,7 @@ export function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, 
 }
 
 function buildNetworkFromPlaceData(
-    placeData: any,
+    placeData: PlaceData,
     areaId: number,
     cityName: string,
     coordinates?: string,

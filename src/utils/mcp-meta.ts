@@ -1,6 +1,7 @@
 import matter from 'gray-matter';
 import { SITE_CONFIG } from '@/config';
 import { MCP_CONFIG } from '@/../mcp.config';
+import { getProjectCanonicalPath } from '@/utils/project-pagination';
 
 export interface MCPMeta {
     id: string;
@@ -19,14 +20,14 @@ export interface MCPMeta {
     raw_url: string;
 }
 
-export function getCanonicalUrl(namespace: string, slug: string): string {
+export function getCanonicalUrl(namespace: string, slug: string, projectPage?: number): string {
     let rawUrl: string;
     if (namespace === 'blog') {
         rawUrl = `${SITE_CONFIG.site}/blog/${slug}`;
     } else if (namespace === 'traces') {
         rawUrl = `${SITE_CONFIG.site}/traces/${slug}`;
     } else if (namespace === 'projects') {
-        rawUrl = `${SITE_CONFIG.site}/projects#${slug}`;
+        rawUrl = `${SITE_CONFIG.site}${getProjectCanonicalPath(slug, projectPage)}`;
     } else {
         rawUrl = `${SITE_CONFIG.site}/${slug}`;
     }
@@ -42,6 +43,7 @@ export function supplementMCPMeta(
     slug: string,
     overrideNamespace?: string,
     extension: string = '.md',
+    projectPage?: number,
 ): string {
     const { data, content: body } = matter(content);
 
@@ -78,7 +80,7 @@ export function supplementMCPMeta(
         }
     }
 
-    data.canonical_url = getCanonicalUrl(namespace, slug);
+    data.canonical_url = getCanonicalUrl(namespace, slug, projectPage);
     data.raw_url = `${SITE_CONFIG.site}/raw/${namespace}/${slug}${extension}`.replace(/\/+/g, '/').replace(':/', '://');
 
     return matter.stringify(body, data);

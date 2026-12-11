@@ -267,15 +267,17 @@ async function main() {
 
         const currentHash = hashText(rawContent);
         const url = `/raw/${namespace}/${filename}.md`;
-        const fullCanonical = new URL(
-            namespace === namespaces.blog
-                ? getCanonicalUrl('blog', filename)
-                : namespace === namespaces.traces
-                  ? getCanonicalUrl('traces', filename)
-                  : namespace === namespaces.projects
-                    ? getCanonicalUrl('projects', filename)
-                    : getCanonicalUrl('pages', filename),
-        );
+        const canonicalHref =
+            typeof parsed.data.canonical_url === 'string' && parsed.data.canonical_url.trim().length > 0
+                ? parsed.data.canonical_url.trim()
+                : namespace === namespaces.blog
+                  ? getCanonicalUrl('blog', filename)
+                  : namespace === namespaces.traces
+                    ? getCanonicalUrl('traces', filename)
+                    : namespace === namespaces.projects
+                      ? getCanonicalUrl('projects', filename)
+                      : getCanonicalUrl('pages', filename);
+        const fullCanonical = new URL(canonicalHref);
         const canonical_url = `${fullCanonical.pathname}${fullCanonical.hash}`;
 
         indexJson.push({

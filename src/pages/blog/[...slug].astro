@@ -51,6 +51,7 @@ const blogCopyright = {
     modifiedDate={entry.data.updatedDate}
     authorName={entry.data.author}
     rawContentUrl={`/raw/blog/${entry.id}.md`}
+    preconnectImageServer={true}
     ogType="article"
 >
     <script
@@ -224,6 +225,8 @@ const blogCopyright = {
 </Layout>
 
 <script>
+    type TocWindow = Window & { _tocScrollListener?: () => void };
+
     function setupTOC() {
         const toc = document.querySelector('.toc-container');
         const backToTopBtn = document.getElementById('back-to-top-btn');
@@ -236,9 +239,10 @@ const blogCopyright = {
 
         if (!toc) return;
 
+        const win = window as TocWindow;
         // Clean up previous event listener if it exists to prevent memory leaks during SPA navigations
-        if ((window as any)._tocScrollListener) {
-            window.removeEventListener('scroll', (window as any)._tocScrollListener);
+        if (win._tocScrollListener) {
+            window.removeEventListener('scroll', win._tocScrollListener);
         }
 
         const handleScroll = () => {
@@ -247,7 +251,7 @@ const blogCopyright = {
             else toc.classList.remove('is-scrolled');
         };
 
-        (window as any)._tocScrollListener = handleScroll;
+        win._tocScrollListener = handleScroll;
         window.addEventListener('scroll', handleScroll, { passive: true });
         handleScroll(); // Initial execution
     }

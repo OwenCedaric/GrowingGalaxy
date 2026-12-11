@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import matter from 'gray-matter';
 import { registerHooks } from 'node:module';
+import { SITE_CONFIG } from '../src/config.ts';
 import { arbArray, arbBool, arbFloat, arbInt, arbOneOf, arbRecord, arbString, assertProperty } from './prop';
 
 registerHooks({
@@ -19,7 +21,9 @@ registerHooks({
 
 const { stripMdxToMarkdown } = await import('../src/utils/raw-markdown.ts');
 const { parsePhotoBody } = await import('../src/utils/photo-parser.ts');
-const { KNOWN_CITY_AREAS } = await import('../src/utils/city-roads/areaLookup.ts');
+const { KNOWN_CITY_AREAS, resolveAreaId } = await import('../src/utils/city-roads/areaLookup.ts');
+const { getCanonicalUrl } = await import('../src/utils/mcp-meta.ts');
+const { buildProjectPageMap, getProjectCanonicalPath } = await import('../src/utils/project-pagination.ts');
 const { parseCoordinateStr } = await import('../src/utils/city-roads/fetchRoads.ts');
 const { projectMercator, getProjectedWays } = await import('../src/utils/city-roads/renderRoadsCanvas.ts');
 const { structuralChunkText } = await import('../scripts/build_index.ts');
@@ -145,11 +149,37 @@ test('Invariant (Proven): stripMdxToMarkdown is idempotent on plain markdown wit
 // PART B: Fixed Invariant Verifications (Previously Discovered Counterexamples)
 // ============================================================================
 
+function collectContentIds(collection: string): { id: string; relPath: string }[] {
+    const baseDir = path.join(process.cwd(), 'src', 'content', collection);
+    if (!fs.existsSync(baseDir)) return [];
+    const results: { id: string; relPath: string }[] = [];
+    const walk = (dir: string) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (/\.(md|mdx)$/i.test(entry.name) && !entry.name.startsWith('_')) {
+                const relPath = path.relative(baseDir, full).split(path.sep).join('/');
+                const id = relPath
+                    .replace(/\.(md|mdx)$/i, '')
+                    .replace(/\/index$/i, '')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9/_-]/g, '');
+                results.push({ id, relPath });
+            }
+        }
+    };
+    walk(baseDir);
+    return results;
+}
+
 test('Fixed Bug 1: llms-full.txt emits exact /gallery/<id> URLs without double-year segments', () => {
+    const photos = collectContentIds('photos');
     if (fs.existsSync(path.join(process.cwd(), 'dist/llms-full.txt'))) {
         const llmsFull = fs.readFileSync(path.join(process.cwd(), 'dist/llms-full.txt'), 'utf8');
-        assert.ok(!llmsFull.includes('/gallery/2025/2025/'));
-        assert.ok(llmsFull.includes('/gallery/2025/shinjukugyoencherryblossoms'));
+        assert.equal(/\/gallery\/(\d{4})\/\1\//.test(llmsFull), false);
+        if (photos.length > 0) {
+            assert.ok(llmsFull.includes(`/gallery/${photos[0].id}`));
+        }
     }
     const llmsSource = fs.readFileSync(path.join(process.cwd(), 'src/pages/llms-full.txt.ts'), 'utf8');
     assert.ok(llmsSource.includes('/gallery/${entry.id.toLowerCase()}'));
@@ -170,7 +200,6 @@ test('Fixed Bug 2: escapeXml encodes XML special chars and built sitemaps contai
     if (fs.existsSync(galleryMapPath)) {
         const xml = fs.readFileSync(galleryMapPath, 'utf8');
         assert.equal(/<image:loc>[^<]*&(?!amp;|lt;|gt;|quot;|apos;)[^<]*<\/image:loc>/.test(xml), false);
-        assert.ok(xml.includes('&amp;'));
     }
 });
 
@@ -179,27 +208,55 @@ test('Fixed Bug 3: extractEntryDate honors trace endDate and sitemap-traces-0.xm
     assert.equal(d, '2026-05-20');
 
     const tracesMapPath = path.join(process.cwd(), 'dist/sitemap-traces-0.xml');
-    if (fs.existsSync(tracesMapPath)) {
+    const traceFiles = collectContentIds('traces');
+    if (fs.existsSync(tracesMapPath) && traceFiles.length > 0) {
         const xml = fs.readFileSync(tracesMapPath, 'utf8');
-        assert.ok(xml.includes('<loc>https://galaxy.ceda.is/traces/</loc><lastmod>2026-05-20</lastmod>'));
+        let latest = '';
+        for (const t of traceFiles) {
+            const { data } = matter(fs.readFileSync(path.join(process.cwd(), 'src/content/traces', t.relPath), 'utf8'));
+            const dateVal = extractEntryDate(data);
+            if (dateVal) {
+                const iso = new Date(dateVal).toISOString().split('T')[0];
+                if (iso > latest) latest = iso;
+            }
+        }
+        assert.ok(latest);
+        assert.ok(xml.includes(`<loc>${SITE_CONFIG.site}/traces/</loc><lastmod>${latest}</lastmod>`));
     }
 });
 
 test('Fixed Bug 4: findContentFile resolves mixed-case and dot-normalized Astro glob IDs identically to Linux filesystems', async () => {
-    const photoFile = await findContentFile('photos', '2025/shinjukugyoencherryblossoms');
-    assert.ok(photoFile && photoFile.endsWith('ShinjukuGyoenCherryBlossoms.md'));
-    const projectFile = await findContentFile('projects', 'galaxycedais');
-    assert.ok(projectFile && projectFile.endsWith('galaxy.ceda.is.md'));
+    const photos = collectContentIds('photos');
+    if (photos.length > 0) {
+        const photoFile = await findContentFile('photos', photos[0].id);
+        assert.ok(photoFile && photoFile.endsWith(photos[0].relPath));
+    }
+    const projects = collectContentIds('projects');
+    if (projects.length > 0) {
+        const projectFile = await findContentFile('projects', projects[0].id);
+        assert.ok(projectFile && projectFile.endsWith(projects[0].relPath));
+    }
 });
 
 test('Fixed Bug 5: /projects HTML defines id anchors matching raw/MCP canonical URL fragments', () => {
     const projectsHtmlPath = path.join(process.cwd(), 'dist/projects/index.html');
-    const rawProjectPath = path.join(process.cwd(), 'dist/raw/projects/galaxycedais.md');
-    if (fs.existsSync(projectsHtmlPath) && fs.existsSync(rawProjectPath)) {
-        const rawProject = fs.readFileSync(rawProjectPath, 'utf8');
-        const projectsHtml = fs.readFileSync(projectsHtmlPath, 'utf8');
-        assert.ok(rawProject.includes('https://galaxy.ceda.is/projects#galaxycedais'));
-        assert.ok(projectsHtml.includes('id="galaxycedais"'));
+    const rawProjectsDir = path.join(process.cwd(), 'dist/raw/projects');
+    if (fs.existsSync(projectsHtmlPath) && fs.existsSync(rawProjectsDir)) {
+        const rawFiles = fs.readdirSync(rawProjectsDir).filter((f) => f.endsWith('.md'));
+        assert.ok(rawFiles.length > 0);
+        for (const rawFile of rawFiles) {
+            const slug = rawFile.replace(/\.md$/, '');
+            const rawProject = fs.readFileSync(path.join(rawProjectsDir, rawFile), 'utf8');
+            const { data } = matter(rawProject);
+            const canonicalUrl = new URL(data.canonical_url);
+            assert.equal(canonicalUrl.hash, `#${slug}`);
+            const htmlRelPath =
+                canonicalUrl.pathname === '/projects'
+                    ? 'dist/projects/index.html'
+                    : `dist${canonicalUrl.pathname}/index.html`;
+            const projectsHtml = fs.readFileSync(path.join(process.cwd(), htmlRelPath), 'utf8');
+            assert.ok(projectsHtml.includes(`id="${slug}"`), `${htmlRelPath} missing anchor id="${slug}"`);
+        }
     }
 });
 
@@ -464,4 +521,59 @@ test('Fixed Bug 14: Property test primitive sanity guards', () => {
         ['a', 'b', 'c'].includes(x),
     );
     assertProperty('arbInt stays in bounds', arbInt(-5, 5), (n) => n >= -5 && n <= 5);
+});
+
+test('Fixed Bug 15: Paginated projects canonical URLs map items beyond page 1 to /projects/<page>#<id>', () => {
+    assertProperty(
+        'every project maps to an exact /projects[#slug] or /projects/<page>#<slug> for its sorted slot',
+        arbRecord({
+            count: arbInt(1, 25),
+            pageSize: arbInt(1, 10),
+        }),
+        ({ count, pageSize }) => {
+            const entries = Array.from({ length: count }, (_, idx) => ({
+                id: `proj-${String(idx).padStart(2, '0')}`,
+                data: { title: `Project ${String.fromCharCode(65 + ((count - idx) % 26))}-${idx}` },
+            }));
+            const pageMap = buildProjectPageMap(entries, pageSize);
+            assert.equal(pageMap.size, count);
+
+            for (const entry of entries) {
+                const page = pageMap.get(entry.id)!;
+                const rel = getProjectCanonicalPath(entry.id, page);
+                const full = getCanonicalUrl('projects', entry.id, page);
+                if (page === 1) {
+                    assert.equal(rel, `/projects#${entry.id}`);
+                } else {
+                    assert.equal(rel, `/projects/${page}#${entry.id}`);
+                }
+                assert.ok(full.endsWith(rel));
+            }
+        },
+    );
+});
+
+test('Fixed Bug 16: resolveAreaId prevents homonym hijacking (Sanya, China != France) and prioritizes full query', async () => {
+    assert.equal(await resolveAreaId('Sanya, China'), 3602128284);
+    assert.equal(await resolveAreaId('Beijing, China'), 3600912940);
+
+    const queried: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        queried.push(u);
+        return new Response(JSON.stringify([{ osm_type: 'relation', osm_id: 999999 }]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }) as typeof fetch;
+
+    try {
+        const custom = await resolveAreaId('Springfield, Oregon');
+        assert.equal(custom, 3600999999);
+        assert.equal(queried.length, 1);
+        assert.ok(queried[0].includes(encodeURIComponent('springfield, oregon')));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
 });

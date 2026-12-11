@@ -27,10 +27,11 @@ export default function DecryptedText({
     encryptedClassName = '',
     animateOn = 'view',
 }: DecryptedTextProps) {
-    const [displayText, setDisplayText] = useState(text);
+    const [scrambledText, setScrambledText] = useState<string | null>(null);
     const [isHovering, setIsHovering] = useState(false);
     const [hasAnimated, setHasAnimated] = useState(false);
     const containerRef = useRef<HTMLSpanElement>(null);
+    const displayText = isHovering ? (scrambledText ?? text) : text;
 
     useEffect(() => {
         if (animateOn !== 'view') return;
@@ -45,14 +46,15 @@ export default function DecryptedText({
                     observer.disconnect();
                 }
             },
-            { threshold: 0.1 }
+            { threshold: 0.1 },
         );
         observer.observe(el);
         return () => observer.disconnect();
     }, [animateOn, hasAnimated]);
 
     useEffect(() => {
-        let interval: ReturnType<typeof setInterval>;
+        if (!isHovering) return;
+
         let currentIteration = 0;
 
         const getNextIndex = (revealedSet: Set<number>) => {
@@ -92,31 +94,29 @@ export default function DecryptedText({
 
         let revealedIndices = new Set<number>();
 
-        if (isHovering) {
-            interval = setInterval(() => {
-                if (sequential) {
-                    if (revealedIndices.size < text.length) {
-                        const nextIndex = getNextIndex(revealedIndices);
-                        revealedIndices = new Set(revealedIndices);
-                        revealedIndices.add(nextIndex);
-                        setDisplayText(shuffleText(text, revealedIndices));
-                    } else {
-                        clearInterval(interval);
-                    }
+        const interval = setInterval(() => {
+            if (sequential) {
+                if (revealedIndices.size < text.length) {
+                    const nextIndex = getNextIndex(revealedIndices);
+                    revealedIndices = new Set(revealedIndices);
+                    revealedIndices.add(nextIndex);
+                    setScrambledText(shuffleText(text, revealedIndices));
                 } else {
-                    setDisplayText(shuffleText(text, revealedIndices));
-                    currentIteration++;
-                    if (currentIteration >= maxIterations) {
-                        clearInterval(interval);
-                        setDisplayText(text);
-                    }
+                    clearInterval(interval);
                 }
-            }, speed);
-        } else {
-            setDisplayText(text);
-        }
+            } else {
+                setScrambledText(shuffleText(text, revealedIndices));
+                currentIteration++;
+                if (currentIteration >= maxIterations) {
+                    clearInterval(interval);
+                    setScrambledText(text);
+                }
+            }
+        }, speed);
 
-        return () => { if (interval) clearInterval(interval); };
+        return () => {
+            if (interval) clearInterval(interval);
+        };
     }, [isHovering, text, speed, maxIterations, sequential, revealDirection, useOriginalCharsOnly, characters]);
 
     return (
@@ -124,14 +124,18 @@ export default function DecryptedText({
             ref={containerRef}
             className={parentClassName}
             onMouseEnter={animateOn === 'hover' ? () => setIsHovering(true) : undefined}
-            onMouseLeave={animateOn === 'hover' ? () => { setIsHovering(false); setDisplayText(text); } : undefined}
+            onMouseLeave={
+                animateOn === 'hover'
+                    ? () => {
+                          setIsHovering(false);
+                          setScrambledText(null);
+                      }
+                    : undefined
+            }
             style={{ display: 'inline-block', whiteSpace: 'pre-wrap' }}
         >
             {displayText.split('').map((char, i) => (
-                <span
-                    key={i}
-                    className={char !== text[i] ? `${encryptedClassName} ${className}` : className}
-                >
+                <span key={i} className={char !== text[i] ? `${encryptedClassName} ${className}` : className}>
                     {char}
                 </span>
             ))}

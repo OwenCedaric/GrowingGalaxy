@@ -2,10 +2,50 @@
 import { MCP_CONFIG } from '../mcp.config';
 import { SITE_CONFIG } from '../src/config';
 
+export interface AiBinding {
+    run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 export interface Env {
     VECTORIZE: VectorizeIndex;
-    AI: any;
+    AI: AiBinding;
     ASSETS: Fetcher;
+}
+
+interface VectorMatchItem {
+    id: string;
+    score: number;
+    metadata?: Record<string, unknown>;
+}
+
+interface AiEmbeddingResult {
+    data?: number[] | number[][];
+    error?: string;
+}
+
+type JsonRpcId = string | number | null;
+
+interface JsonRpcParams {
+    uri?: string;
+    name?: string;
+    arguments?: {
+        query?: unknown;
+        top_k?: unknown;
+        namespace?: unknown;
+        chunk_ids?: unknown;
+    };
+}
+
+interface JsonRpcMessage {
+    jsonrpc?: string;
+    id?: JsonRpcId;
+    method?: string;
+    params?: JsonRpcParams;
+    result?: unknown;
+    error?: unknown;
+    query?: unknown;
+    top_k?: unknown;
+    chunk_ids?: unknown;
 }
 
 interface ChunkRecord {
@@ -268,21 +308,22 @@ async function performVectorSearch(env: Env, rawQuery: unknown, rawTopK: unknown
         return { results: [], error: aiResp?.error || 'Embedding failed' };
     }
 
-    const vector = Array.isArray(aiResp.data[0]) ? aiResp.data[0] : aiResp.data;
-    if (!Array.isArray(vector)) {
+    const rawVec = Array.isArray(aiResp.data[0]) ? aiResp.data[0] : aiResp.data;
+    if (!Array.isArray(rawVec) || Array.isArray(rawVec[0])) {
         return { results: [], error: 'Invalid vector format' };
     }
+    const vector = rawVec as number[];
 
     const requestedNamespace = namespace && namespace !== 'all' ? namespace : null;
     const fetchTopK = requestedNamespace ? Math.max(topK * 3, 15) : topK;
 
     const m = await env.VECTORIZE.query(vector, { topK: fetchTopK, returnMetadata: true });
-    let matches = m.matches || [];
+    let matches: VectorMatchItem[] = (m.matches || []) as VectorMatchItem[];
     if (requestedNamespace) {
-        matches = matches.filter((x: any) => x.metadata?.namespace === requestedNamespace);
+        matches = matches.filter((x) => x.metadata?.namespace === requestedNamespace);
     }
 
-    const results = matches.slice(0, topK).map((x: any) => ({
+    const results = matches.slice(0, topK).map((x) => ({
         chunk_id: x.id,
         score: x.score,
         metadata: x.metadata || {},
@@ -295,7 +336,7 @@ async function performContextLookup(request: Request, env: Env, chunkIds: unknow
         return { invalidParams: 'chunk_ids must be an array of strings' as const };
     }
 
-    const chunksPath = (MCP_CONFIG.routes as any).chunksJson || '/mcp/chunks.json';
+    const chunksPath = MCP_CONFIG.routes.chunksJson || '/mcp/chunks.json';
     const cacheKey = new URL(chunksPath, request.url).toString();
 
     let indexed = chunksIndexCache.get(cacheKey);
@@ -326,23 +367,28 @@ async function performContextLookup(request: Request, env: Env, chunkIds: unknow
     };
 }
 
-function isNotificationOrResponseMsg(msg: any): boolean {
+function isNotificationOrResponseMsg(msg: unknown): boolean {
     if (!msg || typeof msg !== 'object') return false;
-    const hasId = Object.prototype.hasOwnProperty.call(msg, 'id') && msg.id !== undefined;
+    const candidate = msg as JsonRpcMessage;
+    const hasId = Object.prototype.hasOwnProperty.call(candidate, 'id') && candidate.id !== undefined;
     return (
         !hasId ||
-        Boolean(msg.method?.startsWith('notifications/')) ||
-        (!msg.method && (msg.result !== undefined || msg.error !== undefined))
+        Boolean(candidate.method?.startsWith('notifications/')) ||
+        (!candidate.method && (candidate.result !== undefined || candidate.error !== undefined))
     );
 }
 
-async function processJsonRpcMessage(msg: any, request: Request, env: Env): Promise<Record<string, any> | null> {
+async function processJsonRpcMessage(
+    msg: unknown,
+    request: Request,
+    env: Env,
+): Promise<Record<string, unknown> | null> {
     if (!msg || typeof msg !== 'object') {
         return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
     }
 
     const { server, search } = MCP_CONFIG;
-    const { method, params, id } = msg;
+    const { method, params, id } = msg as JsonRpcMessage;
 
     if (method === 'initialize') {
         return {
@@ -532,8 +578,7 @@ export async function handleMcpRequest(url: URL, request: Request, env: Env): Pr
     // 2. 处理 POST 请求 (JSON-RPC 与遗留 API)
     if (request.method === 'POST') {
         try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const body = (await request.json()) as any;
+            const body = (await request.json()) as JsonRpcMessage | JsonRpcMessage[];
 
             if (Array.isArray(body)) {
                 if (body.length === 0) {
@@ -588,7 +633,7 @@ export async function handleMcpRequest(url: URL, request: Request, env: Env): Pr
                     headers: corsHeaders(),
                 },
             );
-        } catch (_e: unknown) {
+        } catch {
             return new Response(JSON.stringify({ error: 'Invalid request' }), { status: 400, headers: corsHeaders() });
         }
     }
@@ -596,7 +641,7 @@ export async function handleMcpRequest(url: URL, request: Request, env: Env): Pr
     return new Response('Not Found', { status: 404, headers: corsHeaders() });
 }
 
-function mcpError(id: any, code: number, message: string) {
+function mcpError(id: JsonRpcId, code: number, message: string) {
     return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }), {
         headers: corsHeaders(),
     });
@@ -605,16 +650,24 @@ function mcpError(id: any, code: number, message: string) {
 /**
  * Run Workers AI with a simple retry mechanism to handle capacity errors
  */
-export async function runAiWithRetry(env: Env, model: string, input: any, retries = 2): Promise<any> {
-    let lastError: any = null;
+export async function runAiWithRetry(
+    env: Env,
+    model: string,
+    input: Record<string, unknown>,
+    retries = 2,
+): Promise<AiEmbeddingResult> {
+    let lastError: Error | null = null;
     for (let i = 0; i <= retries; i++) {
         try {
-            const resp = await env.AI.run(model, input);
-            if (resp && (resp.data || Array.isArray(resp))) return resp;
+            const resp = (await env.AI.run(model, input)) as AiEmbeddingResult | number[];
+            if (resp && (Array.isArray(resp) || resp.data)) {
+                return Array.isArray(resp) ? { data: resp } : resp;
+            }
             throw new Error(JSON.stringify(resp));
-        } catch (e: any) {
-            lastError = e;
-            if (e.message?.includes('capacity') || e.message?.includes('429')) {
+        } catch (e: unknown) {
+            const err = e instanceof Error ? e : new Error(String(e));
+            lastError = err;
+            if (err.message.includes('capacity') || err.message.includes('429')) {
                 await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
                 continue;
             }

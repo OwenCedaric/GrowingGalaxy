@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { PhotoEntry } from '@/types/photo';
 import { motion, AnimatePresence } from 'motion/react';
@@ -15,6 +15,10 @@ interface ExhibitionStreamProps {
     photo: PhotoEntry;
 }
 
+const subscribeMounted = () => () => {};
+const getMountedSnapshot = () => true;
+const getMountedServerSnapshot = () => false;
+
 export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => {
     const images = photo.images || [];
     const name = photo.name;
@@ -23,12 +27,8 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
     const [viewMode, setViewMode] = useState<'stage' | 'wall'>('stage');
     const [activeIndex, setActiveIndex] = useState(0);
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-    const [mounted, setMounted] = useState(false);
+    const mounted = useSyncExternalStore(subscribeMounted, getMountedSnapshot, getMountedServerSnapshot);
     const filmstripRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
 
     const openLightbox = (index: number) => {
         setLightboxIndex(index);

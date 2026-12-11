@@ -1,4 +1,3 @@
-// @ts-ignore
 import Pbf from './pbf.js';
 
 export interface PlaceNode {
@@ -21,18 +20,22 @@ export interface PlaceData {
 }
 
 export const placeReader = {
-    read(pbf: any, end?: number): PlaceData {
-        return pbf.readFields(placeReader._readField, {
-            version: 0,
-            name: "",
-            date: "",
-            id: "",
-            nodes: [],
-            ways: []
-        }, end);
+    read(pbf: Pbf, end?: number): PlaceData {
+        return pbf.readFields(
+            placeReader._readField,
+            {
+                version: 0,
+                name: '',
+                date: '',
+                id: '',
+                nodes: [],
+                ways: [],
+            },
+            end,
+        );
     },
 
-    _readField(tag: number, obj: PlaceData, pbf: any) {
+    _readField(tag: number, obj: PlaceData, pbf: Pbf) {
         if (tag === 1) obj.version = pbf.readVarint();
         else if (tag === 2) obj.name = pbf.readString();
         else if (tag === 3) obj.date = pbf.readString();
@@ -41,26 +44,26 @@ export const placeReader = {
         else if (tag === 6) obj.ways.push(placeReader.readWay(pbf, pbf.readVarint() + pbf.pos));
     },
 
-    readNode(pbf: any, end?: number): PlaceNode {
+    readNode(pbf: Pbf, end?: number): PlaceNode {
         return pbf.readFields(placeReader._readNodeField, { id: 0, lat: 0, lon: 0 }, end);
     },
 
-    _readNodeField(tag: number, obj: PlaceNode, pbf: any) {
+    _readNodeField(tag: number, obj: PlaceNode, pbf: Pbf) {
         if (tag === 1) obj.id = pbf.readVarint();
         else if (tag === 2) obj.lat = pbf.readFloat();
         else if (tag === 3) obj.lon = pbf.readFloat();
     },
 
-    readWay(pbf: any, end?: number): PlaceWay {
+    readWay(pbf: Pbf, end?: number): PlaceWay {
         return pbf.readFields(placeReader._readWayField, { nodes: [] }, end);
     },
 
-    _readWayField(tag: number, obj: PlaceWay, pbf: any) {
+    _readWayField(tag: number, obj: PlaceWay, pbf: Pbf) {
         if (tag === 1) pbf.readPackedVarint(obj.nodes);
-    }
+    },
 };
 
 export function decodePbf(buffer: ArrayBuffer): PlaceData {
-    const pbfInstance = new (Pbf as any)(buffer);
+    const pbfInstance = new Pbf(buffer);
     return placeReader.read(pbfInstance);
 }

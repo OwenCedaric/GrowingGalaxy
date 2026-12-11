@@ -9,6 +9,8 @@ const props = Astro.props;
     >
         <img
             {...props}
+            loading={props.loading ?? 'lazy'}
+            decoding={props.decoding ?? 'async'}
             class="!m-0 max-w-full h-auto object-cover transition-transform duration-1000 group-hover:scale-[1.02]"
         />
     </span>

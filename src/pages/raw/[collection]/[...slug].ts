@@ -2,12 +2,16 @@
 import type { APIContext } from 'astro';
 import { getCollection } from 'astro:content';
 import { buildRawMarkdownResponse } from '@/utils/raw-markdown';
+import { buildProjectPageMap } from '@/utils/project-pagination';
 
 export async function getStaticPaths() {
+    const projectEntries = await getCollection('projects');
+    const projectPages = buildProjectPageMap(projectEntries);
+
     const collectionsToExport = [
         { name: 'blog', baseDir: 'src/content/blog', entries: await getCollection('blog') },
         { name: 'pages', baseDir: 'src/content/pages', entries: await getCollection('pages') },
-        { name: 'projects', baseDir: 'src/content/projects', entries: await getCollection('projects') },
+        { name: 'projects', baseDir: 'src/content/projects', entries: projectEntries },
         { name: 'traces', baseDir: 'src/content/traces', entries: await getCollection('traces') },
     ];
 
@@ -17,7 +21,12 @@ export async function getStaticPaths() {
         for (const entry of entries) {
             paths.push({
                 params: { collection: name, slug: `${entry.id}.md` },
-                props: { entry, baseDir, collection: name },
+                props: {
+                    entry,
+                    baseDir,
+                    collection: name,
+                    projectPage: name === 'projects' ? projectPages.get(entry.id) : undefined,
+                },
             });
         }
     }
@@ -26,6 +35,6 @@ export async function getStaticPaths() {
 }
 
 export async function GET({ props }: APIContext) {
-    const { entry, baseDir, collection } = props;
-    return buildRawMarkdownResponse(entry, baseDir, collection);
+    const { entry, baseDir, collection, projectPage } = props;
+    return buildRawMarkdownResponse(entry, baseDir, collection, projectPage);
 }

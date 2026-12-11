@@ -1,9 +1,38 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import SpotlightCard from '@/components/ui/SpotlightCard';
 import ScrollFloat from '@/components/ui/ScrollFloat';
 import FadeContent from '@/components/ui/FadeContent';
 import { RiFileSearchLine, RiSparkling2Line } from '@remixicon/react';
+
+interface PagefindModule {
+    search(query: string): Promise<{ results: { data(): Promise<PagefindResult> }[] }>;
+}
+
+declare global {
+    interface Window {
+        pagefind?: PagefindModule;
+    }
+}
+
+const subscribeSearchQuery = (onStoreChange: () => void) => {
+    document.addEventListener('astro:page-load', onStoreChange);
+    window.addEventListener('popstate', onStoreChange);
+    return () => {
+        document.removeEventListener('astro:page-load', onStoreChange);
+        window.removeEventListener('popstate', onStoreChange);
+    };
+};
+
+const getSearchQuerySnapshot = () => new URLSearchParams(window.location.search).get('q') || '';
+const getSearchQueryServerSnapshot = () => '';
+
+type SearchTab = 'keyword' | 'ai';
+
+const SEARCH_TABS: readonly { id: SearchTab; label: string; icon: typeof RiFileSearchLine }[] = [
+    { id: 'keyword', label: 'Keyword', icon: RiFileSearchLine },
+    { id: 'ai', label: 'AI Intel', icon: RiSparkling2Line },
+];
 
 interface PagefindResult {
     url: string;
@@ -50,83 +79,88 @@ export function splitHighlightParts(text: string, q: string): { text: string; ma
 }
 
 export default function SearchResults() {
-    const [query, setQuery] = useState('');
-    const [activeTab, setActiveTab] = useState<'keyword' | 'ai'>('keyword');
+    const query = useSyncExternalStore(subscribeSearchQuery, getSearchQuerySnapshot, getSearchQueryServerSnapshot);
+    const trimmedQuery = query.trim();
+    const [activeTab, setActiveTab] = useState<SearchTab>('keyword');
 
-    // Keyword Search State
-    const [keywordResults, setKeywordResults] = useState<PagefindResult[]>([]);
-    const [isKeywordLoading, setIsKeywordLoading] = useState(false);
+    const [keywordState, setKeywordState] = useState<{
+        query: string;
+        results: PagefindResult[];
+    }>({ query: '', results: [] });
 
-    const [aiResults, setAiResults] = useState<McpResult[]>([]);
-    const [isAiLoading, setIsAiLoading] = useState(false);
-    const [hasSearchedAi, setHasSearchedAi] = useState(false);
+    const [aiState, setAiState] = useState<{
+        query: string;
+        results: McpResult[];
+    }>({ query: '', results: [] });
 
-    // Perform Keyword Search (Pagefind)
-    const performKeywordSearch = useCallback(async (q: string) => {
-        if (!q.trim()) return;
-        setIsKeywordLoading(true);
-        try {
-            // @ts-ignore
-            if (typeof window.pagefind === 'undefined') {
-                const path = '/pagefind/pagefind.js';
-                // @ts-ignore
-                window.pagefind = await import(/* @vite-ignore */ path);
+    const keywordResults = trimmedQuery && keywordState.query === trimmedQuery ? keywordState.results : [];
+    const isKeywordLoading = Boolean(trimmedQuery) && keywordState.query !== trimmedQuery;
+    const aiResults = trimmedQuery && aiState.query === trimmedQuery ? aiState.results : [];
+    const isAiLoading = activeTab === 'ai' && Boolean(trimmedQuery) && aiState.query !== trimmedQuery;
+
+    // Perform Keyword Search (Pagefind) asynchronously without synchronous setState in effect
+    useEffect(() => {
+        if (!trimmedQuery) return;
+        let cancelled = false;
+
+        (async () => {
+            try {
+                if (typeof window.pagefind === 'undefined') {
+                    const path = '/pagefind/pagefind.js';
+                    window.pagefind = (await import(/* @vite-ignore */ path)) as PagefindModule;
+                }
+                const search = await window.pagefind.search(trimmedQuery);
+                const resultsData = await Promise.all(search.results.map((r) => r.data()));
+                if (!cancelled) {
+                    setKeywordState({ query: trimmedQuery, results: resultsData.slice(0, 5) });
+                }
+            } catch (e) {
+                console.error('Pagefind error:', e);
+                if (!cancelled) {
+                    setKeywordState({ query: trimmedQuery, results: [] });
+                }
             }
-            // @ts-ignore
-            const search = await window.pagefind.search(q);
-            const resultsData = await Promise.all(search.results.map((r: any) => r.data()));
-            setKeywordResults(resultsData.slice(0, 5));
-        } catch (e) {
-            console.error('Pagefind error:', e);
-        } finally {
-            setIsKeywordLoading(false);
-        }
-    }, []);
+        })();
 
-    // Initial Search Effect
+        return () => {
+            cancelled = true;
+        };
+    }, [trimmedQuery]);
+
+    // Perform AI Search (MCP) when AI tab is active for the current query
     useEffect(() => {
-        const urlParams = new URLSearchParams(window.location.search);
-        const q = urlParams.get('q') || '';
-        setQuery(q);
-        if (q.trim()) {
-            performKeywordSearch(q);
-        }
-    }, [performKeywordSearch]);
+        if (activeTab !== 'ai' || !trimmedQuery || aiState.query === trimmedQuery) return;
+        let cancelled = false;
 
-    // Reset AI search state when query changes
-    useEffect(() => {
-        setHasSearchedAi(false);
-        setAiResults([]);
-    }, [query]);
-
-    // Perform AI Search (MCP)
-    const performAiSearch = useCallback(async (q: string) => {
-        if (!q.trim()) return;
-        setIsAiLoading(true);
-        setHasSearchedAi(true);
-        try {
-            const response = await fetch('/mcp/search', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ query: q, top_k: 5 }),
-            });
-            if (response.ok) {
-                const data = (await response.json()) as { results: McpResult[] };
-                setAiResults(data.results ? data.results.slice(0, 5) : []);
+        (async () => {
+            try {
+                const response = await fetch('/mcp/search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: trimmedQuery, top_k: 5 }),
+                });
+                if (response.ok) {
+                    const data = (await response.json()) as { results?: McpResult[] };
+                    if (!cancelled) {
+                        setAiState({
+                            query: trimmedQuery,
+                            results: data.results ? data.results.slice(0, 5) : [],
+                        });
+                    }
+                    return;
+                }
+            } catch (e) {
+                console.error('AI Search error:', e);
             }
-        } catch (e) {
-            console.error('AI Search error:', e);
-        } finally {
-            setIsAiLoading(false);
-        }
-    }, []);
+            if (!cancelled) {
+                setAiState({ query: trimmedQuery, results: [] });
+            }
+        })();
 
-    // Handle Tab Switch
-    useEffect(() => {
-        if (activeTab === 'ai' && !hasSearchedAi && !isAiLoading && query.trim()) {
-            performAiSearch(query);
-        }
-    }, [activeTab, query, hasSearchedAi, isAiLoading, performAiSearch]);
+        return () => {
+            cancelled = true;
+        };
+    }, [activeTab, trimmedQuery, aiState.query]);
 
     const currentResults = activeTab === 'keyword' ? keywordResults : aiResults;
     const isLoading = activeTab === 'keyword' ? isKeywordLoading : isAiLoading;
@@ -143,13 +177,10 @@ export default function SearchResults() {
 
                     {/* Tab Switcher */}
                     <div className="flex p-1 bg-black/5 dark:bg-white/10 rounded-full backdrop-blur-md shrink-0 border border-black/5 dark:border-white/5">
-                        {[
-                            { id: 'keyword', label: 'Keyword', icon: RiFileSearchLine },
-                            { id: 'ai', label: 'AI Intel', icon: RiSparkling2Line },
-                        ].map((tab) => (
+                        {SEARCH_TABS.map((tab) => (
                             <button
                                 key={tab.id}
-                                onClick={() => setActiveTab(tab.id as any)}
+                                onClick={() => setActiveTab(tab.id)}
                                 className={`relative flex items-center gap-2 px-3 md:px-4 py-2 text-xs font-mono uppercase tracking-widest transition-all cursor-pointer ${
                                     activeTab === tab.id
                                         ? 'text-primary-text'

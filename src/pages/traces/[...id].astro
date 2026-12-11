@@ -1,7 +1,7 @@
 ---
 import Layout from '@/layouts/Layout.astro';
 import { SITE_CONFIG } from '@/config';
-import { getCollection, render } from 'astro:content';
+import { getCollection, render, type CollectionEntry } from 'astro:content';
 import CityRoadMap from '@/components/traces/CityRoadMap';
 import { RiArrowLeftLine } from '@remixicon/react';
 import TextReveal from '@/components/ui/TextReveal';
@@ -9,7 +9,7 @@ import 'katex/dist/katex.min.css';
 
 export async function getStaticPaths() {
     const traces = await getCollection('traces');
-    return traces.map((trace: any) => ({
+    return traces.map((trace: CollectionEntry<'traces'>) => ({
         params: {
             id: trace.id,
         },
@@ -27,6 +27,7 @@ const { Content } = await render(trace);
     title={`${trace.data.title.replace(/^SYS_TRACE:\s*/i, '')} // ${SITE_CONFIG.title}`}
     description={`Trace record from ${trace.data.baseline.environment} at ${trace.data.baseline.coordinates}`}
     rawContentUrl={`/raw/traces/${trace.id}.md`}
+    preconnectImageServer={true}
 >
     {/* Ambient Background Map */}
     <div

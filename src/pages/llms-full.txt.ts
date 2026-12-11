@@ -1,11 +1,13 @@
 import { getCollection } from 'astro:content';
 import { SITE_CONFIG } from '@/config';
+import { buildProjectPageMap, getProjectCanonicalPath } from '@/utils/project-pagination';
 
 export async function GET() {
     const site = SITE_CONFIG.site;
     const blogs = await getCollection('blog');
     const pages = await getCollection('pages');
     const projects = await getCollection('projects');
+    const projectPages = buildProjectPageMap(projects);
     const photos = await getCollection('photos');
     const traces = await getCollection('traces');
 
@@ -23,7 +25,7 @@ ${pages.map((entry) => `- [${entry.data.title}](${site}/${entry.id}) ([Raw Markd
 
 ## Projects
 
-${projects.map((entry) => `- [${entry.data.title}](${site}/projects#${entry.id}) ([Raw Markdown](${site}/raw/projects/${entry.id}.md)) - ${entry.data.description || ''}`).join('\n')}
+${projects.map((entry) => `- [${entry.data.title}](${site}${getProjectCanonicalPath(entry.id, projectPages.get(entry.id))}) ([Raw Markdown](${site}/raw/projects/${entry.id}.md)) - ${entry.data.description || ''}`).join('\n')}
 
 ## Gallery & Photos (Web Only)
 

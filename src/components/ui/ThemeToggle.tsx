@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useTheme } from '@/utils/useTheme';
+
+const subscribeMounted = () => () => {};
+const getMountedSnapshot = () => true;
+const getMountedServerSnapshot = () => false;
 
 export default function ThemeToggle() {
     const isDark = useTheme();
     const theme = isDark ? 'dark' : 'light';
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+    const mounted = useSyncExternalStore(subscribeMounted, getMountedSnapshot, getMountedServerSnapshot);
 
     const applyTheme = (mode: 'light' | 'dark') => {
         const darkMode = mode === 'dark';

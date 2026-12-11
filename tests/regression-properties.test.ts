@@ -295,7 +295,7 @@ test('Regression [95aa929, ffdb350, 8b5eabd, 51bc433]: theme application & Harmo
     assert.ok(baseHead.includes('doc.querySelectorAll(\'meta[name="theme-color"]\')'));
     assert.ok(baseHead.includes('astro:before-swap'));
     const blogSlug = fs.readFileSync(path.join(process.cwd(), 'src/pages/blog/[...slug].astro'), 'utf8');
-    assert.ok(blogSlug.includes("removeEventListener('scroll', (window as any)._tocScrollListener)"));
+    assert.ok(blogSlug.includes("removeEventListener('scroll', win._tocScrollListener)"));
 });
 
 test('Regression [cdea5fd, 6736a58, 398a78d, 1ab1705]: Worker MCP protocol, .md resolution, Accept negotiation, clamping, retry, and caching', async () => {
