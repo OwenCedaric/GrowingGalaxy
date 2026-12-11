@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useTheme } from '@/utils/useTheme';
 
 interface SpotlightCardProps {
+    id?: string;
     children: React.ReactNode;
     className?: string;
     spotlightColorLight?: string;
@@ -9,6 +10,7 @@ interface SpotlightCardProps {
 }
 
 export default function SpotlightCard({
+    id,
     children,
     className = '',
     spotlightColorLight = 'rgba(0, 0, 0, 0.04)',
@@ -37,6 +39,7 @@ export default function SpotlightCard({
 
     return (
         <div
+            id={id}
             ref={divRef}
             onMouseMove={handleMouseMove}
             onMouseEnter={handleMouseEnter}

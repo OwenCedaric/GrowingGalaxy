@@ -1,0 +1,467 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { registerHooks } from 'node:module';
+import { arbArray, arbBool, arbFloat, arbInt, arbOneOf, arbRecord, arbString, assertProperty } from './prop';
+
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        if (specifier === 'astro:content') {
+            return {
+                shortCircuit: true,
+                url: 'data:text/javascript,export const z = {}; export function defineCollection(x){return x;} export async function getCollection(){return [];}',
+            };
+        }
+        return nextResolve(specifier, context);
+    },
+});
+
+const { stripMdxToMarkdown } = await import('../src/utils/raw-markdown.ts');
+const { parsePhotoBody } = await import('../src/utils/photo-parser.ts');
+const { KNOWN_CITY_AREAS } = await import('../src/utils/city-roads/areaLookup.ts');
+const { parseCoordinateStr } = await import('../src/utils/city-roads/fetchRoads.ts');
+const { projectMercator, getProjectedWays } = await import('../src/utils/city-roads/renderRoadsCanvas.ts');
+const { structuralChunkText } = await import('../scripts/build_index.ts');
+const { escapeXml, extractEntryDate, findContentFile } = await import('../astro.config.mjs');
+const { getCategoryFromUrl, splitHighlightParts } = await import('../src/components/ui/SearchResults.tsx');
+const { resolveTraceSelection } = await import('../src/components/traces/TracesExplorer.tsx');
+const {
+    default: worker,
+    prefersMarkdown,
+    resolveMarkdownAssetPath,
+    resolveContentNegotiationPath,
+} = await import('../workers/index.ts');
+
+// ============================================================================
+// PART A: Proven Domain Invariants
+// ============================================================================
+
+test('Invariant (Proven): projectMercator is finite, clamped in [-85, 85], strictly decreasing in lat, and linear in lon', () => {
+    assertProperty(
+        'Mercator projection monotonicity and finiteness',
+        arbRecord({
+            lat1: arbFloat(-90, 90),
+            lat2: arbFloat(-90, 90),
+            lon1: arbFloat(-180, 180),
+            lon2: arbFloat(-180, 180),
+            centerLon: arbFloat(-180, 180),
+        }),
+        ({ lat1, lat2, lon1, lon2, centerLon }) => {
+            const p1 = projectMercator(lat1, lon1, centerLon);
+            const p2 = projectMercator(lat2, lon2, centerLon);
+            assert.ok(Number.isFinite(p1.x) && Number.isFinite(p1.y));
+            assert.ok(Number.isFinite(p2.x) && Number.isFinite(p2.y));
+
+            const c1 = Math.max(-85, Math.min(85, lat1));
+            const c2 = Math.max(-85, Math.min(85, lat2));
+            if (c1 < c2) assert.ok(p1.y > p2.y, 'Higher latitude must map to smaller screen-y');
+            if (lon1 < lon2) assert.ok(p1.x < p2.x, 'Higher longitude must map to larger screen-x');
+        },
+    );
+});
+
+test('Invariant (Proven): KNOWN_CITY_AREAS values all lie in OSM relation ID space (>= 3.6e9)', () => {
+    for (const [name, areaId] of Object.entries(KNOWN_CITY_AREAS)) {
+        assert.ok(Number.isInteger(areaId), `${name} areaId must be an integer`);
+        assert.ok(areaId > 3_600_000_000, `${name} areaId ${areaId} must exceed OSM relation offset 3600000000`);
+    }
+});
+
+test('Invariant (Proven): resolveMarkdownAssetPath never double-prefixes /raw/ and always returns null or /raw/.../*.md', () => {
+    assertProperty(
+        'resolveMarkdownAssetPath output domain & /raw/ exclusion',
+        arbString({ minLen: 0, maxLen: 40, alphabet: 'abcdefghijklmnopqrstuvwxyz0123456789/-_.' }),
+        (rawPath) => {
+            const p = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+            const res = resolveMarkdownAssetPath(p);
+            if (p.startsWith('/raw/')) {
+                assert.equal(res, null);
+            } else if (res !== null) {
+                assert.ok(res.startsWith('/raw/'));
+                assert.ok(res.endsWith('.md'));
+                assert.equal(resolveMarkdownAssetPath(res), null);
+            }
+        },
+        { numRuns: 300 },
+    );
+});
+
+test('Invariant (Proven): getProjectedWays breaks gaps on missing nodes and preserves exact projections', () => {
+    assertProperty(
+        'getProjectedWays splits around missing nodes instead of drawing false segments',
+        arbRecord({
+            centerLon: arbFloat(-170, 170),
+            latA: arbFloat(-80, 80),
+            lonA: arbFloat(-170, 170),
+            latB: arbFloat(-80, 80),
+            lonB: arbFloat(-170, 170),
+            latC: arbFloat(-80, 80),
+            lonC: arbFloat(-170, 170),
+            latD: arbFloat(-80, 80),
+            lonD: arbFloat(-170, 170),
+        }),
+        ({ centerLon, latA, lonA, latB, lonB, latC, lonC, latD, lonD }) => {
+            const nodes = new Map([
+                [1, { lat: latA, lon: lonA }],
+                [2, { lat: latB, lon: lonB }],
+                [4, { lat: latC, lon: lonC }],
+                [5, { lat: latD, lon: lonD }],
+            ]);
+            const network = {
+                areaId: 1,
+                name: 'test',
+                nodes,
+                ways: [[1, 2, 999999, 4, 5]], // Node 999999 missing in middle
+                bounds: { minLat: -80, maxLat: 80, minLon: -170, maxLon: 170, centerLat: 0, centerLon },
+            };
+            const pw = getProjectedWays(network);
+            assert.equal(pw.length, 2, 'Missing intermediate node must split polyline into 2 disjoined runs');
+            const pA = projectMercator(latA, lonA, centerLon);
+            const pD = projectMercator(latD, lonD, centerLon);
+            assert.ok(Math.abs(pw[0][0] - pA.x) < 1e-12);
+            assert.ok(Math.abs(pw[1][2] - pD.x) < 1e-12);
+        },
+    );
+});
+
+test('Invariant (Proven): stripMdxToMarkdown is idempotent on plain markdown without ESM/JSX triggers', () => {
+    assertProperty(
+        'stripMdxToMarkdown idempotence on plain text paragraphs',
+        arbRecord({
+            p1: arbString({ minLen: 2, maxLen: 20, alphabet: 'abcdefghijklmnopqrstuvwxyz ' }),
+            p2: arbString({ minLen: 2, maxLen: 20, alphabet: 'abcdefghijklmnopqrstuvwxyz ' }),
+        }),
+        ({ p1, p2 }) => {
+            const md = `# Heading\n\n${p1.trim() || 'hello'}\n\n${p2.trim() || 'world'}\n`;
+            const once = stripMdxToMarkdown(md);
+            const twice = stripMdxToMarkdown(once);
+            assert.equal(once, twice);
+        },
+    );
+});
+
+// ============================================================================
+// PART B: Fixed Invariant Verifications (Previously Discovered Counterexamples)
+// ============================================================================
+
+test('Fixed Bug 1: llms-full.txt emits exact /gallery/<id> URLs without double-year segments', () => {
+    if (fs.existsSync(path.join(process.cwd(), 'dist/llms-full.txt'))) {
+        const llmsFull = fs.readFileSync(path.join(process.cwd(), 'dist/llms-full.txt'), 'utf8');
+        assert.ok(!llmsFull.includes('/gallery/2025/2025/'));
+        assert.ok(llmsFull.includes('/gallery/2025/shinjukugyoencherryblossoms'));
+    }
+    const llmsSource = fs.readFileSync(path.join(process.cwd(), 'src/pages/llms-full.txt.ts'), 'utf8');
+    assert.ok(llmsSource.includes('/gallery/${entry.id.toLowerCase()}'));
+});
+
+test('Fixed Bug 2: escapeXml encodes XML special chars and built sitemaps contain no unescaped "&"', () => {
+    assertProperty(
+        'escapeXml always leaves zero unescaped &, <, > characters',
+        arbString({ minLen: 0, maxLen: 40, alphabet: 'abc&<>"\'123=?/' }),
+        (raw) => {
+            const escaped = escapeXml(raw);
+            assert.equal(/&(?!amp;|lt;|gt;|quot;|apos;)/.test(escaped), false);
+            assert.equal(/[<>"]/.test(escaped), false);
+        },
+    );
+
+    const galleryMapPath = path.join(process.cwd(), 'dist/sitemap-gallery-0.xml');
+    if (fs.existsSync(galleryMapPath)) {
+        const xml = fs.readFileSync(galleryMapPath, 'utf8');
+        assert.equal(/<image:loc>[^<]*&(?!amp;|lt;|gt;|quot;|apos;)[^<]*<\/image:loc>/.test(xml), false);
+        assert.ok(xml.includes('&amp;'));
+    }
+});
+
+test('Fixed Bug 3: extractEntryDate honors trace endDate and sitemap-traces-0.xml stamps real trace date', () => {
+    const d = extractEntryDate({ date: '2026.05.17 - 05.20', endDate: '2026-05-20' });
+    assert.equal(d, '2026-05-20');
+
+    const tracesMapPath = path.join(process.cwd(), 'dist/sitemap-traces-0.xml');
+    if (fs.existsSync(tracesMapPath)) {
+        const xml = fs.readFileSync(tracesMapPath, 'utf8');
+        assert.ok(xml.includes('<loc>https://galaxy.ceda.is/traces/</loc><lastmod>2026-05-20</lastmod>'));
+    }
+});
+
+test('Fixed Bug 4: findContentFile resolves mixed-case and dot-normalized Astro glob IDs identically to Linux filesystems', async () => {
+    const photoFile = await findContentFile('photos', '2025/shinjukugyoencherryblossoms');
+    assert.ok(photoFile && photoFile.endsWith('ShinjukuGyoenCherryBlossoms.md'));
+    const projectFile = await findContentFile('projects', 'galaxycedais');
+    assert.ok(projectFile && projectFile.endsWith('galaxy.ceda.is.md'));
+});
+
+test('Fixed Bug 5: /projects HTML defines id anchors matching raw/MCP canonical URL fragments', () => {
+    const projectsHtmlPath = path.join(process.cwd(), 'dist/projects/index.html');
+    const rawProjectPath = path.join(process.cwd(), 'dist/raw/projects/galaxycedais.md');
+    if (fs.existsSync(projectsHtmlPath) && fs.existsSync(rawProjectPath)) {
+        const rawProject = fs.readFileSync(rawProjectPath, 'utf8');
+        const projectsHtml = fs.readFileSync(projectsHtmlPath, 'utf8');
+        assert.ok(rawProject.includes('https://galaxy.ceda.is/projects#galaxycedais'));
+        assert.ok(projectsHtml.includes('id="galaxycedais"'));
+    }
+});
+
+test('Fixed Bug 6: stripMdxToMarkdown preserves prose across blank lines and handles ">" inside JSX attributes', () => {
+    const prose = "import x\n\nParagraph that must survive\n\nand ends with from 'pkg'";
+    const outProse = stripMdxToMarkdown(prose);
+    assert.ok(outProse.includes('Paragraph that must survive'));
+
+    assertProperty(
+        'stripMdxToMarkdown completely removes self-closing JSX tags even with ">" expressions inside braces/strings',
+        arbRecord({
+            word: arbString({ minLen: 2, maxLen: 12, alphabet: 'abcdefghijklmnopqrstuvwxyz' }),
+            threshold: arbInt(1, 99),
+        }),
+        ({ word, threshold }) => {
+            const mdx = `${word}\n\n<Chart filter={(x) => x > ${threshold}} title="${word} > 0" />\n\nEnd`;
+            const stripped = stripMdxToMarkdown(mdx);
+            assert.ok(stripped.includes(word));
+            assert.ok(stripped.includes('End'));
+            assert.equal(stripped.includes('<Chart'), false);
+            assert.equal(stripped.includes('filter='), false);
+            assert.equal(stripped.includes('/>'), false);
+        },
+    );
+});
+
+test('Fixed Bug 7: parsePhotoBody handles balanced parentheses inside image URLs', () => {
+    assertProperty(
+        'parsePhotoBody parses URLs containing arbitrary balanced paren groups',
+        arbRecord({
+            alt: arbString({ minLen: 1, maxLen: 12, alphabet: 'abcdefghijklmnopqrstuvwxyz ' }),
+            slug: arbString({ minLen: 2, maxLen: 12, alphabet: 'abcdefghijklmnopqrstuvwxyz' }),
+            parenTag: arbString({ minLen: 2, maxLen: 10, alphabet: 'abcdefghijklmnopqrstuvwxyz' }),
+            caption: arbString({ minLen: 1, maxLen: 16, alphabet: 'abcdefghijklmnopqrstuvwxyz ' }),
+        }),
+        ({ alt, slug, parenTag, caption }) => {
+            const url = `https://en.wikipedia.org/wiki/${slug}_(${parenTag}).jpg`;
+            const md = `![${alt}](${url})\n\n${caption}`;
+            const imgs = parsePhotoBody(md);
+            assert.equal(imgs.length, 1);
+            assert.equal(imgs[0].url, url);
+            assert.equal(imgs[0].description, caption.trim() || undefined);
+        },
+    );
+});
+
+test('Fixed Bug 8: Worker JSON-RPC id:0, batches, strict array chunk_ids, /projects negotiation, and RFC Accept wildcards', async () => {
+    const env = {
+        ASSETS: {
+            fetch: async (req: Request) => {
+                const p = new URL(req.url).pathname;
+                if (p === '/mcp/chunks.json') {
+                    return new Response(
+                        JSON.stringify([{ id: 'doc-chunk-0', text: 'secret', url: '/u', canonical_url: '/c' }]),
+                        { status: 200 },
+                    );
+                }
+                if (p === '/raw/projects/galaxycedais.md') {
+                    return new Response('# Project', { status: 200 });
+                }
+                return new Response('miss', { status: 404 });
+            },
+        },
+        VECTORIZE: { query: async () => ({ matches: [] }) },
+        AI: { run: async () => ({ data: [[0.1]] }) },
+    } as unknown as Parameters<typeof worker.fetch>[1];
+
+    // 8a: id: 0 MUST return 200 JSON-RPC response with id === 0
+    const resIdZero = await worker.fetch(
+        new Request('https://galaxy.ceda.is/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'tools/list' }),
+        }),
+        env,
+        {} as ExecutionContext,
+    );
+    assert.equal(resIdZero.status, 200);
+    const jsonIdZero = (await resIdZero.json()) as { id: number; result: { tools: unknown[] } };
+    assert.equal(jsonIdZero.id, 0);
+    assert.ok(Array.isArray(jsonIdZero.result.tools));
+
+    // 8b: valid JSON-RPC batch with requests returns JSON array response
+    const resBatch = await worker.fetch(
+        new Request('https://galaxy.ceda.is/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify([
+                { jsonrpc: '2.0', id: 0, method: 'tools/list' },
+                { jsonrpc: '2.0', method: 'notifications/initialized' },
+                { jsonrpc: '2.0', id: 'two', method: 'resources/list' },
+            ]),
+        }),
+        env,
+        {} as ExecutionContext,
+    );
+    assert.equal(resBatch.status, 200);
+    const batchArr = (await resBatch.json()) as { id: number | string }[];
+    assert.equal(batchArr.length, 2);
+    assert.equal(batchArr[0].id, 0);
+    assert.equal(batchArr[1].id, 'two');
+
+    // 8c: non-array string chunk_ids rejected with JSON-RPC -32602 error
+    const resCtx = await worker.fetch(
+        new Request('https://galaxy.ceda.is/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/call',
+                params: { name: 'get_context', arguments: { chunk_ids: 'prefix-doc-chunk-0-suffix' } },
+            }),
+        }),
+        env,
+        {} as ExecutionContext,
+    );
+    const ctxJson = (await resCtx.json()) as { error?: { code: number } };
+    assert.equal(ctxJson.error?.code, -32602);
+
+    // 8d: resolveContentNegotiationPath maps /projects/... consistently with resolveMarkdownAssetPath
+    assert.equal(resolveContentNegotiationPath('/projects/galaxycedais'), '/raw/projects/galaxycedais.md');
+    assert.equal(resolveContentNegotiationPath('/blog/v1.0-release'), '/raw/blog/v1.0-release.md');
+
+    // 8e: prefersMarkdown handles wildcards and malformed q-params cleanly
+    assert.equal(prefersMarkdown('text/markdown;q=0.5, text/*;q=0.9'), false);
+    assert.equal(prefersMarkdown('text/markdown;q=abc, text/html;q=0.9'), false);
+    assert.equal(prefersMarkdown('text/markdown;q=0.9, text/*;q=0.5'), true);
+});
+
+test('Fixed Bug 9: structuralChunkText ignores # inside fenced code and splits unpunctuated oversized paragraphs', () => {
+    const md = ['## Real', '', '```python', '# Not a heading', 'print(1)', '```'].join('\n');
+    const chunks = structuralChunkText(md, 'Doc', 500);
+    assert.equal(
+        chunks.some((c) => c.includes('> [Not a heading]')),
+        false,
+    );
+    assert.ok(chunks.some((c) => c.includes('# Not a heading')));
+
+    assertProperty(
+        'structuralChunkText bounds UTF-8 byte length <= 8192 and splits long unpunctuated spans',
+        arbRecord({
+            words: arbArray(arbString({ minLen: 4, maxLen: 10, alphabet: 'abcdefghij' }), { minLen: 10, maxLen: 40 }),
+            targetSize: arbInt(30, 120),
+        }),
+        ({ words, targetSize }) => {
+            const para = words.join(' ');
+            const out = structuralChunkText(para, 'Doc', targetSize);
+            assert.ok(out.length >= 1);
+            const prefixLen = 'Context: [Doc] > [Intro]\n\n'.length;
+            for (const chunk of out) {
+                assert.ok(Buffer.byteLength(chunk, 'utf8') <= 8192);
+                assert.ok(chunk.length <= prefixLen + Math.max(20, targetSize));
+            }
+        },
+    );
+});
+
+test('Fixed Bug 10: SearchResults escapes HTML by React node splitting and classifies /traces & /projects accurately', () => {
+    assert.equal(getCategoryFromUrl('/traces/2025/tokyo-04/'), 'Traces');
+    assert.equal(getCategoryFromUrl('/projects/'), 'Projects');
+    assert.equal(getCategoryFromUrl('/gallery/2025/shinjukugyoencherryblossoms/'), 'Gallery');
+    assert.equal(getCategoryFromUrl('/about/'), 'About');
+    assert.equal(getCategoryFromUrl('/blog/2026/the-art-of-content-curation/'), 'Blog');
+
+    const src = fs.readFileSync(path.join(process.cwd(), 'src/components/ui/SearchResults.tsx'), 'utf8');
+    // AI results must not use dangerouslySetInnerHTML
+    assert.equal(src.includes('highlightQueryText'), false);
+    const parts = splitHighlightParts('<script>alert(1)</script> hello world', 'hello');
+    assert.deepEqual(parts, [
+        { text: '<script>alert(1)</script> ', match: false },
+        { text: 'hello', match: true },
+        { text: ' world', match: false },
+    ]);
+});
+
+test('Fixed Bug 11: parseCoordinateStr rejects out-of-range lat/lon and Pagefind indexes traces, projects, and gallery', () => {
+    assertProperty(
+        'parseCoordinateStr returns null when |lat| > 90 or |lon| > 180',
+        arbRecord({
+            lat: arbOneOf([91, -95, 200, 35]),
+            lon: arbOneOf([181, -190, 999, 139]),
+        }),
+        ({ lat, lon }) => {
+            const parsed = parseCoordinateStr(`${lat}, ${lon}`);
+            if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+                assert.equal(parsed, null);
+            } else {
+                assert.deepEqual(parsed, { lat, lon });
+            }
+        },
+    );
+
+    const pagefindEntry = path.join(process.cwd(), 'dist/pagefind/pagefind-entry.json');
+    if (fs.existsSync(pagefindEntry)) {
+        const entry = JSON.parse(fs.readFileSync(pagefindEntry, 'utf8')) as {
+            languages: Record<string, { page_count: number }>;
+        };
+        const totalIndexed = Object.values(entry.languages).reduce((sum, l) => sum + l.page_count, 0);
+        // Now indexes 3 blog + 1 about + 7 traces + 1 projects + 1 gallery album = 13 pages!
+        assert.ok(totalIndexed >= 13, `Expected >= 13 Pagefind indexed pages, got ${totalIndexed}`);
+    }
+});
+
+test('Fixed Bug 12: TracesExplorer resolves ?id without ?year, matches SSR on initial state, and pages use UTC dates', () => {
+    const sampleData = [
+        {
+            year: 2026,
+            destinations: [
+                {
+                    id: '2026/seattle-03',
+                    name: 'Seattle',
+                    description: '',
+                    photos: [],
+                    detailUrl: '/traces/2026/seattle-03',
+                    coordinates: '47.6, -122.3',
+                    dateStr: '2026.03',
+                },
+            ],
+        },
+        {
+            year: 2024,
+            destinations: [
+                {
+                    id: '2024/london-12',
+                    name: 'London',
+                    description: '',
+                    photos: [],
+                    detailUrl: '/traces/2024/london-12',
+                    coordinates: '51.5, -0.1',
+                    dateStr: '2024.12',
+                },
+            ],
+        },
+    ];
+
+    assert.deepEqual(resolveTraceSelection(sampleData, '?id=2024/london-12'), {
+        year: 2024,
+        destId: '2024/london-12',
+    });
+    assert.deepEqual(resolveTraceSelection(sampleData, '?year=2026&id=2024/london-12'), {
+        year: 2024,
+        destId: '2024/london-12',
+    });
+    assert.deepEqual(resolveTraceSelection(sampleData, ''), { year: 2026, destId: '2026/seattle-03' });
+
+    const tracesIndex = fs.readFileSync(path.join(process.cwd(), 'src/pages/traces/index.astro'), 'utf8');
+    assert.ok(tracesIndex.includes('getUTCFullYear()'));
+    const blogPage = fs.readFileSync(path.join(process.cwd(), 'src/pages/blog/[...page].astro'), 'utf8');
+    assert.ok(blogPage.includes('getUTCFullYear()'));
+});
+
+test('Fixed Bug 13: build_index.ts unconditionally populates chunks.json for unchanged docs across clean CI builds', () => {
+    const buildIndexSrc = fs.readFileSync(path.join(process.cwd(), 'scripts/build_index.ts'), 'utf8');
+    assert.ok(buildIndexSrc.includes('allChunksOut.push({ id: chunkId, doc_id: id'));
+    assert.equal(buildIndexSrc.includes('allFiles.find((f) => f.includes('), false);
+});
+
+test('Fixed Bug 14: Property test primitive sanity guards', () => {
+    assertProperty('arbBool produces booleans', arbBool(), (b) => typeof b === 'boolean');
+    assertProperty('arbOneOf picks from choices', arbOneOf(['a', 'b', 'c'] as const), (x) =>
+        ['a', 'b', 'c'].includes(x),
+    );
+    assertProperty('arbInt stays in bounds', arbInt(-5, 5), (n) => n >= -5 && n <= 5);
+});

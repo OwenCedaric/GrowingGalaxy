@@ -1,9 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { RiArrowRightUpLine, RiCloseLine, RiArrowLeftSLine, RiArrowRightSLine } from '@remixicon/react';
 import CityRoadMap from './CityRoadMap';
-import ShinyText from '../ui/ShinyText';
 
 export interface TraceDestination {
     id: string;
@@ -26,50 +25,71 @@ interface TracesExplorerProps {
     data: TraceYear[];
 }
 
-export default function TracesExplorer({ data }: TracesExplorerProps) {
-    const [activeYear, setActiveYear] = useState<number>(() => {
-        if (typeof window !== 'undefined') {
-            const y = new URLSearchParams(window.location.search).get('year');
-            if (y && !isNaN(Number(y)) && data.some((dy) => dy.year === Number(y))) return Number(y);
-        }
-        return data[0]?.year || new Date().getFullYear();
-    });
+export function resolveTraceSelection(data: TraceYear[], search: string): { year: number; destId: string } {
+    const fallbackYear = data[0]?.year || new Date().getUTCFullYear();
+    const fallbackId = data[0]?.destinations[0]?.id || '';
+    if (!data || data.length === 0) return { year: fallbackYear, destId: fallbackId };
 
-    const [activeDestId, setActiveDestId] = useState<string>(() => {
-        if (typeof window !== 'undefined') {
-            const d = new URLSearchParams(window.location.search).get('id');
-            if (d) return d;
+    const params = new URLSearchParams(search);
+    const yParam = params.get('year');
+    const idParam = params.get('id');
+
+    if (idParam) {
+        const ownerYear = data.find((y) => y.destinations.some((d) => d.id === idParam));
+        if (ownerYear) {
+            return { year: ownerYear.year, destId: idParam };
         }
-        return data[0]?.destinations[0]?.id || '';
-    });
+    }
+
+    if (yParam && !isNaN(Number(yParam))) {
+        const matchedYear = data.find((dy) => dy.year === Number(yParam));
+        if (matchedYear) {
+            return { year: matchedYear.year, destId: matchedYear.destinations[0]?.id || '' };
+        }
+    }
+
+    return { year: fallbackYear, destId: fallbackId };
+}
+
+export default function TracesExplorer({ data }: TracesExplorerProps) {
+    const [activeYear, setActiveYear] = useState<number>(() => data[0]?.year || new Date().getUTCFullYear());
+    const [activeDestId, setActiveDestId] = useState<string>(() => data[0]?.destinations[0]?.id || '');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [modalPage, setModalPage] = useState(0);
     const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+    const hasHydratedUrlRef = useRef(false);
 
-    // When active year changes, update active destination to the first one in that year
+    // Sync initial URL parameters after mount to avoid SSR hydration mismatch
     useEffect(() => {
-        const yearData = data.find((y) => y.year === activeYear);
-        if (yearData && yearData.destinations.length > 0) {
-            // Only update if current activeDestId is not in this year
-            if (!yearData.destinations.some((d) => d.id === activeDestId)) {
-                setActiveDestId(yearData.destinations[0].id);
-            }
+        if (typeof window !== 'undefined' && !hasHydratedUrlRef.current) {
+            hasHydratedUrlRef.current = true;
+            const resolved = resolveTraceSelection(data, window.location.search);
+            setActiveYear(resolved.year);
+            setActiveDestId(resolved.destId);
         }
-    }, [activeYear, data]);
+    }, [data]);
+
+    const selectYear = (year: number) => {
+        setActiveYear(year);
+        const yearData = data.find((y) => y.year === year);
+        if (yearData && yearData.destinations.length > 0 && !yearData.destinations.some((d) => d.id === activeDestId)) {
+            setActiveDestId(yearData.destinations[0].id);
+        }
+    };
 
     const activeYearData = data.find((y) => y.year === activeYear);
     const activeDest =
         activeYearData?.destinations.find((d) => d.id === activeDestId) || activeYearData?.destinations[0];
 
-    // Sync state to URL without reloading
+    // Sync state to URL without reloading after initial hydration
     useEffect(() => {
-        if (typeof window !== 'undefined' && activeYear && activeDest) {
+        if (typeof window !== 'undefined' && hasHydratedUrlRef.current && activeYear && activeDest) {
             const url = new URL(window.location.href);
             url.searchParams.set('year', activeYear.toString());
             url.searchParams.set('id', activeDest.id);
             window.history.replaceState({}, '', url);
         }
-    }, [activeYear, activeDest?.id]);
+    }, [activeYear, activeDest]);
 
     // Modal Pagination Logic
     const itemsPerPage = 9;
@@ -118,7 +138,7 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                             return (
                                 <button
                                     key={`year-${yearItem.year}`}
-                                    onClick={() => setActiveYear(yearItem.year)}
+                                    onClick={() => selectYear(yearItem.year)}
                                     className={`cursor-pointer text-left font-mono transition-colors duration-200 relative group flex items-center justify-between py-1.5 px-0 w-full ${
                                         isYearActive
                                             ? 'text-primary-text font-medium'
@@ -291,14 +311,20 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                                             href={activeDest.detailUrl}
                                             className="group inline-flex items-center gap-1.5 text-xs md:text-[13px] font-mono uppercase tracking-widest text-secondary-text/80 dark:text-zinc-300 hover:text-black dark:hover:text-white transition-colors duration-300 active:scale-[0.97]"
                                         >
-                                            <ShinyText
-                                                text="VIEW FULL LOG"
-                                                speed={3}
-                                                color="rgba(0,0,0,0.6)"
-                                                colorDark="rgba(255,255,255,0.7)"
-                                                shineColor="rgba(0,0,0,1)"
-                                                shineColorDark="rgba(255,255,255,1)"
-                                            />
+                                            <span
+                                                className="shiny-text"
+                                                style={
+                                                    {
+                                                        '--shiny-speed': '3s',
+                                                        '--shiny-color': 'rgba(0,0,0,0.6)',
+                                                        '--shiny-color-dark': 'rgba(255,255,255,0.7)',
+                                                        '--shiny-shine': 'rgba(0,0,0,1)',
+                                                        '--shiny-shine-dark': 'rgba(255,255,255,1)',
+                                                    } as React.CSSProperties
+                                                }
+                                            >
+                                                VIEW FULL LOG
+                                            </span>
                                             <RiArrowRightUpLine className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                                         </a>
                                     </div>
@@ -338,7 +364,7 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                                             <button
                                                 key={`modal-year-${yearItem.year}`}
                                                 onClick={() => {
-                                                    setActiveYear(yearItem.year);
+                                                    selectYear(yearItem.year);
                                                     setIsModalOpen(false);
                                                     setModalPage(0);
                                                 }}

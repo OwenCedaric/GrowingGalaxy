@@ -55,9 +55,9 @@ export default tseslint.config(
         },
     },
 
-    // Config and script files — Node globals and relaxed rules
+    // Config, script, and test files — Node globals and relaxed rules
     {
-        files: ['*.config.{js,mjs,ts}', 'scripts/**'],
+        files: ['*.config.{js,mjs,ts}', 'scripts/**', 'tests/**'],
         languageOptions: {
             globals: {
                 console: 'readonly',

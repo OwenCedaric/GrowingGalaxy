@@ -13,6 +13,7 @@
     "astro": "astro",
     "check": "astro check",
     "lint": "eslint .",
+    "test": "tsx --test tests/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "audit": "pnpm audit",

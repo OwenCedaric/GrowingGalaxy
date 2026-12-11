@@ -15,32 +15,32 @@ export async function GET() {
 
 ## Blog Posts
 
-${blogs.map(entry => `- [${entry.data.title}](${site}/blog/${entry.id}) ([Raw Markdown](${site}/raw/blog/${entry.id}.md))`).join('\n')}
+${blogs.map((entry) => `- [${entry.data.title}](${site}/blog/${entry.id}) ([Raw Markdown](${site}/raw/blog/${entry.id}.md))`).join('\n')}
 
 ## Pages
 
-${pages.map(entry => `- [${entry.data.title}](${site}/${entry.id}) ([Raw Markdown](${site}/raw/pages/${entry.id}.md))`).join('\n')}
+${pages.map((entry) => `- [${entry.data.title}](${site}/${entry.id}) ([Raw Markdown](${site}/raw/pages/${entry.id}.md))`).join('\n')}
 
 ## Projects
 
-${projects.map(entry => `- [${entry.data.title}](${site}/projects#${entry.id}) ([Raw Markdown](${site}/raw/projects/${entry.id}.md)) - ${entry.data.description || ''}`).join('\n')}
+${projects.map((entry) => `- [${entry.data.title}](${site}/projects#${entry.id}) ([Raw Markdown](${site}/raw/projects/${entry.id}.md)) - ${entry.data.description || ''}`).join('\n')}
 
 ## Gallery & Photos (Web Only)
 
-${photos.map(entry => `- [${entry.data.name}](${site}/gallery/2025/${entry.id.toLowerCase()})`).join('\n')}
+${photos.map((entry) => `- [${entry.data.name}](${site}/gallery/${entry.id.toLowerCase()})`).join('\n')}
 
 ## Traces
 
-${traces.map(entry => `- [Trace: ${entry.data.title.replace(/^SYS_TRACE:\s*/i, '')}](${site}/traces/${entry.id}) ([Raw Markdown](${site}/raw/traces/${entry.id}.md))`).join('\n')}
+${traces.map((entry) => `- [Trace: ${entry.data.title.replace(/^SYS_TRACE:\s*/i, '')}](${site}/traces/${entry.id}) ([Raw Markdown](${site}/raw/traces/${entry.id}.md))`).join('\n')}
 
 ## Elsewhere (External Channels)
 
-${(SITE_CONFIG.elsewhere || []).map(entry => `- [${entry.name}${entry.handle ? ` (${entry.handle})` : ''}](${entry.url})`).join('\n')}
+${(SITE_CONFIG.elsewhere || []).map((entry) => `- [${entry.name}${entry.handle ? ` (${entry.handle})` : ''}](${entry.url})`).join('\n')}
 `;
 
     return new Response(content, {
         headers: {
-            'Content-Type': 'text/plain; charset=utf-8'
-        }
+            'Content-Type': 'text/plain; charset=utf-8',
+        },
     });
 }

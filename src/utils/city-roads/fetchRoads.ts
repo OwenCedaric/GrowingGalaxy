@@ -32,7 +32,7 @@ const OVERPASS_BACKENDS = [
     'https://overpass.osm.jp/api/interpreter',
 ];
 
-function parseCoordinateStr(coordStr?: string): { lat: number; lon: number } | null {
+export function parseCoordinateStr(coordStr?: string): { lat: number; lon: number } | null {
     if (!coordStr) return null;
     const parts = coordStr.split(',').map((s) => s.trim());
     if (parts.length !== 2) return null;
@@ -50,7 +50,9 @@ function parseCoordinateStr(coordStr?: string): { lat: number; lon: number } | n
 
     const lat = parsePart(parts[0]);
     const lon = parsePart(parts[1]);
-    if (isNaN(lat) || isNaN(lon)) return null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        return null;
+    }
     return { lat, lon };
 }
 
@@ -71,7 +73,7 @@ const CITY_DELTAS: Record<string, CityDelta> = {
     seattle: { deltaLat: 0.14, deltaLon: 0.16 },
 };
 
-function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityName?: string): RoadBounds {
+export function computeClusterBounds(nodesList: RoadNode[], anchorStr?: string, cityName?: string): RoadBounds {
     if (!nodesList.length) {
         return { minLat: 0, maxLat: 0, minLon: 0, maxLon: 0, centerLat: 0, centerLon: 0 };
     }

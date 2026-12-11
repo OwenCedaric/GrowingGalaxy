@@ -1,10 +1,11 @@
 import * as fs from 'node:fs/promises';
-import * as fsSync from 'node:fs';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import matter from 'gray-matter';
 import { pipeline, env } from '@huggingface/transformers';
 import { MCP_CONFIG } from '../mcp.config';
+import { getCanonicalUrl } from '../src/utils/mcp-meta';
 
 // 注入环境约束
 env.localModelPath = MCP_CONFIG.ai.localModelPath;
@@ -14,7 +15,9 @@ const { size: CHUNK_SIZE } = MCP_CONFIG.chunking;
 const { localModel, dtype, pooling, normalize, dimensions } = MCP_CONFIG.ai;
 const { inputs, outputs, namespaces } = MCP_CONFIG.build;
 
-function hashText(text: string): string {
+const MAX_METADATA_TEXT_BYTES = 8192;
+
+export function hashText(text: string): string {
     return crypto.createHash('sha256').update(text).digest('hex');
 }
 
@@ -30,61 +33,135 @@ async function walkDir(dir: string, fileList: string[] = []) {
                 fileList.push(filePath);
             }
         }
-    } catch (err) {
-        // 目录可能尚未创建
+    } catch {
+        // Directory may not exist yet
     }
     return fileList;
 }
 
-function structuralChunkText(text: string, title: string, targetSize: number) {
+function splitSectionsOutsideFences(text: string): { header: string; body: string }[] {
+    const lines = text.split('\n');
+    const sections: { header: string; body: string }[] = [];
+    let currentHeader = 'Intro';
+    let buffer: string[] = [];
+    let openFenceChar = '';
+    let openFenceLen = 0;
+
+    for (const line of lines) {
+        if (!openFenceChar) {
+            const fenceOpen = line.match(/^[ \t]*(`{3,}|~{3,})/);
+            if (fenceOpen) {
+                openFenceChar = fenceOpen[1][0];
+                openFenceLen = fenceOpen[1].length;
+                buffer.push(line);
+                continue;
+            }
+            const hMatch = line.match(/^#{1,3}\s+(.+)$/);
+            if (hMatch) {
+                if (buffer.some((l) => l.trim().length > 0)) {
+                    sections.push({ header: currentHeader, body: buffer.join('\n') });
+                }
+                currentHeader = hMatch[1].trim();
+                buffer = [line];
+                continue;
+            }
+            buffer.push(line);
+        } else {
+            buffer.push(line);
+            const fenceClose = line.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+            if (fenceClose && fenceClose[1][0] === openFenceChar && fenceClose[1].length >= openFenceLen) {
+                openFenceChar = '';
+                openFenceLen = 0;
+            }
+        }
+    }
+
+    if (buffer.some((l) => l.trim().length > 0)) {
+        sections.push({ header: currentHeader, body: buffer.join('\n') });
+    }
+    return sections;
+}
+
+function splitLongSpan(text: string, maxChars: number): string[] {
+    const pieces: string[] = [];
+    let remaining = text.trim();
+    while (remaining.length > maxChars) {
+        let cut = remaining.lastIndexOf(' ', maxChars);
+        if (cut < Math.floor(maxChars * 0.4)) {
+            cut = maxChars;
+        }
+        pieces.push(remaining.slice(0, cut).trim());
+        remaining = remaining.slice(cut).trim();
+    }
+    if (remaining) pieces.push(remaining);
+    return pieces;
+}
+
+function truncateToUtf8Bytes(text: string, maxBytes: number): string {
+    if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (Buffer.byteLength(text.slice(0, mid), 'utf8') <= maxBytes) lo = mid;
+        else hi = mid - 1;
+    }
+    return text.slice(0, lo);
+}
+
+export function structuralChunkText(text: string, title: string, targetSize: number) {
     const chunks: string[] = [];
-    const sections = text.split(/(?=^#{1,3}\s+)/m); // Split by h1, h2, h3 headers
+    const safeTarget = Math.max(1, targetSize);
+    const sections = splitSectionsOutsideFences(text);
 
     for (const section of sections) {
-        if (!section.trim()) continue;
-
-        // Extract current header if exists
-        const headerMatch = section.match(/^#{1,3}\s+(.+)$/m);
-        const currentHeader = headerMatch ? headerMatch[1] : 'Intro';
-
-        const paragraphs = section.split(/\n{2,}/);
+        const prefix = `Context: [${title}] > [${section.header}]\n\n`;
+        const bodyBudget = Math.max(20, safeTarget);
+        const paragraphs = section.body.split(/\n{2,}/);
         let currentChunkText = '';
 
         const commit = (content: string) => {
-            if (!content.trim()) return;
-            const prefix = `Context: [${title}] > [${currentHeader}]\n\n`;
-            chunks.push(prefix + content.trim());
+            const trimmed = content.trim();
+            if (!trimmed) return;
+            chunks.push(truncateToUtf8Bytes(prefix + trimmed, MAX_METADATA_TEXT_BYTES));
         };
 
         for (const paragraph of paragraphs) {
             const cleanPara = paragraph.trim();
             if (!cleanPara) continue;
 
-            // If adding this paragraph exceeds target size, commit current chunk
-            if (currentChunkText.length + cleanPara.length > targetSize && currentChunkText.length > 0) {
+            if (currentChunkText.length + cleanPara.length > bodyBudget && currentChunkText.length > 0) {
                 commit(currentChunkText);
                 currentChunkText = '';
             }
 
-            // If a single paragraph is already larger than targetSize, we might still need to split it
-            // but we try to do it at sentence boundaries
-            if (cleanPara.length > targetSize) {
+            if (cleanPara.length > bodyBudget) {
                 if (currentChunkText.length > 0) {
                     commit(currentChunkText);
                     currentChunkText = '';
                 }
 
-                // Split large paragraph into sentences (basic regex for . ! ? and Chinese equivalents)
                 const sentences = cleanPara.split(/([。！？.!?])\s*/);
                 let sentenceBuffer = '';
 
                 for (let i = 0; i < sentences.length; i += 2) {
-                    const sentence = sentences[i] + (sentences[i + 1] || '');
-                    if (sentenceBuffer.length + sentence.length > targetSize && sentenceBuffer.length > 0) {
+                    const sentence = (sentences[i] + (sentences[i + 1] || '')).trim();
+                    if (!sentence) continue;
+                    if (sentence.length > bodyBudget) {
+                        if (sentenceBuffer) {
+                            commit(sentenceBuffer);
+                            sentenceBuffer = '';
+                        }
+                        for (const sub of splitLongSpan(sentence, bodyBudget)) {
+                            commit(sub);
+                        }
+                        continue;
+                    }
+                    if (sentenceBuffer.length + sentence.length + 1 > bodyBudget && sentenceBuffer.length > 0) {
                         commit(sentenceBuffer);
                         sentenceBuffer = '';
                     }
-                    sentenceBuffer += sentence;
+                    sentenceBuffer += (sentenceBuffer ? ' ' : '') + sentence;
                 }
                 if (sentenceBuffer) currentChunkText = sentenceBuffer;
             } else {
@@ -117,7 +194,7 @@ async function main() {
         const data = await fs.readFile(manifestPath, 'utf-8');
         manifest = JSON.parse(data);
         console.log(`Loaded state manifest with ${Object.keys(manifest).length} entries.`);
-    } catch (e) {
+    } catch {
         console.log('No state manifest found, initializing empty state.');
         await fs.mkdir(stateDir, { recursive: true });
     }
@@ -144,18 +221,16 @@ async function main() {
             for (const file of files) {
                 fileEntries.push({ file, namespace, baseDir: dir });
             }
-        } catch (e) {
+        } catch {
             console.warn(`[Warn] Input directory not found: ${dir}`);
         }
     }
 
-    const allFiles = fileEntries.map((e) => e.file);
-    console.log(`Found ${allFiles.length} markdown files across collections.`);
+    console.log(`Found ${fileEntries.length} markdown files across collections.`);
 
     const mcpDir = path.join(process.cwd(), outputs.mcpDir);
     await fs.mkdir(mcpDir, { recursive: true });
 
-    // 初始化特征提取管线（延迟加载由按需构建触发）
     let extractor: any = null;
     const getExtractor = async () => {
         if (!extractor) {
@@ -168,16 +243,15 @@ async function main() {
     const newManifest: Record<string, ManifestEntry> = {};
     const idsToDelete: string[] = [];
 
-    const chunksJson = [];
+    const allChunksOut = [];
     const indexJson = [];
     const vectorsNdjson = [];
+    let newVectorChunksCount = 0;
 
     for (const { file, namespace, baseDir } of fileEntries) {
         const rawContent = await fs.readFile(file, 'utf-8');
         const parsed = matter(rawContent);
 
-        // 使用相对路径保留子目录结构，并统一转换为正斜杠
-        const extension = path.extname(file);
         const filename = path
             .relative(baseDir, file)
             .replace(/\.(md|mdx)$/, '')
@@ -186,24 +260,23 @@ async function main() {
 
         let { id } = parsed.data;
         if (!id) id = filename;
+        const manifestKey = `${namespace}:${id}`;
 
-        const { ai, mcp } = parsed.data;
+        const { ai } = parsed.data;
         if (ai?.searchable === false) continue;
 
         const currentHash = hashText(rawContent);
-
         const url = `/raw/${namespace}/${filename}.md`;
-        let canonical_url: string;
-        if (namespace === namespaces.blog) {
-            canonical_url = `/blog/${filename}`;
-        } else if (namespace === namespaces.traces) {
-            canonical_url = `/traces/${filename}`;
-        } else if (namespace === namespaces.projects) {
-            canonical_url = `/projects#${filename}`;
-        } else {
-            canonical_url = `/${filename}`;
-        }
-        canonical_url = canonical_url.replace(/\/+/g, '/');
+        const fullCanonical = new URL(
+            namespace === namespaces.blog
+                ? getCanonicalUrl('blog', filename)
+                : namespace === namespaces.traces
+                  ? getCanonicalUrl('traces', filename)
+                  : namespace === namespaces.projects
+                    ? getCanonicalUrl('projects', filename)
+                    : getCanonicalUrl('pages', filename),
+        );
+        const canonical_url = `${fullCanonical.pathname}${fullCanonical.hash}`;
 
         indexJson.push({
             id,
@@ -212,19 +285,6 @@ async function main() {
             canonical_url,
             namespace,
         });
-
-        // 对比 Hash
-        if (manifest[id] && manifest[id].hash === currentHash) {
-            // Unchanged file
-            newManifest[id] = manifest[id];
-            continue;
-        }
-
-        // Updated or New file
-        if (manifest[id]) {
-            // Existing file is updated
-            idsToDelete.push(...manifest[id].chunk_ids);
-        }
 
         let contentToChunk = parsed.content || '';
         if (namespace === namespaces.traces) {
@@ -247,54 +307,59 @@ async function main() {
             }
         }
 
-        const modelExtractor = await getExtractor();
         const effectiveChunkSize = parsed.data.ai?.chunk_size || CHUNK_SIZE;
         const textChunks = structuralChunkText(contentToChunk, parsed.data.title || filename, effectiveChunkSize);
-        const newChunkIds: string[] = [];
+        const chunkIds: string[] = [];
 
         for (let i = 0; i < textChunks.length; i++) {
             const chunkId = `${id}-chunk-${i}`;
             const text = textChunks[i];
-
-            newChunkIds.push(chunkId);
-
-            const output = await modelExtractor(text, { pooling, normalize });
-            const vector = Array.from(output.data);
-
-            const chunkData = { id: chunkId, doc_id: id, text, tokens: text.length, url, canonical_url, namespace };
-            chunksJson.push(chunkData);
-
-            // Vectorize 强制要求 metadata 总大小不超过限制，保证 text 长度安全
-            vectorsNdjson.push(
-                JSON.stringify({
-                    id: chunkId,
-                    values: vector,
-                    metadata: { doc_id: id, url, canonical_url, namespace, text: text },
-                }),
-            );
+            chunkIds.push(chunkId);
+            allChunksOut.push({ id: chunkId, doc_id: id, text, tokens: text.length, url, canonical_url, namespace });
         }
 
-        newManifest[id] = { hash: currentHash, chunk_ids: newChunkIds };
+        const existingEntry = manifest[manifestKey] || manifest[id];
+        if (existingEntry && existingEntry.hash === currentHash) {
+            newManifest[manifestKey] = existingEntry;
+            continue;
+        }
+
+        if (existingEntry) {
+            idsToDelete.push(...existingEntry.chunk_ids);
+        }
+
+        if (textChunks.length > 0) {
+            const modelExtractor = await getExtractor();
+            const batchOutput = await modelExtractor(textChunks, { pooling, normalize });
+            const rawData = batchOutput.data as Float32Array | number[];
+            const stride = rawData.length / textChunks.length;
+
+            for (let i = 0; i < textChunks.length; i++) {
+                const chunkId = chunkIds[i];
+                const text = textChunks[i];
+                const vector = Array.from(rawData.slice(i * stride, (i + 1) * stride));
+                vectorsNdjson.push(
+                    JSON.stringify({
+                        id: chunkId,
+                        values: vector,
+                        metadata: { doc_id: id, url, canonical_url, namespace, text },
+                    }),
+                );
+                newVectorChunksCount++;
+            }
+        }
+
+        newManifest[manifestKey] = { hash: currentHash, chunk_ids: chunkIds };
         console.log(`Processed ${file} -> ${textChunks.length} chunks`);
     }
 
-    // 检查已删除的文件
-    const currentDocIds = new Set(Object.keys(newManifest));
-    for (const [oldId, oldData] of Object.entries(manifest)) {
-        if (!currentDocIds.has(oldId)) {
-            // 文件已被移除
+    const currentKeys = new Set(Object.keys(newManifest));
+    for (const [oldKey, oldData] of Object.entries(manifest)) {
+        if (!currentKeys.has(oldKey)) {
             idsToDelete.push(...oldData.chunk_ids);
         }
     }
 
-    // Load existing chunks to maintain a complete database for the worker
-    let allChunks: any[] = [];
-    try {
-        const existingData = await fs.readFile(path.join(mcpDir, outputs.chunksFile), 'utf-8');
-        allChunks = JSON.parse(existingData);
-    } catch (e) {}
-
-    // Helper to write assets to multiple locations
     const writeAsset = async (filename: string, content: string) => {
         await fs.writeFile(path.join(mcpDir, filename), content);
         const distMcpDir = path.join(process.cwd(), 'dist', 'mcp');
@@ -302,30 +367,14 @@ async function main() {
             await fs.mkdir(distMcpDir, { recursive: true });
             await fs.writeFile(path.join(distMcpDir, filename), content);
             console.log(`Synced ${filename} to dist/mcp`);
-        } catch (e) {}
+        } catch {}
     };
 
-    // Filter out chunks from files that were updated or deleted
-    // Logic: Keep existing chunks if their doc_id is in newManifest and the file hasn't changed.
-    const finalChunks = [
-        ...allChunks.filter((c) => {
-            const entry = newManifest[c.doc_id];
-            if (!entry) return false;
-            // find the file for this doc_id
-            const file = allFiles.find((f) => f.includes(c.doc_id));
-            if (!file) return false;
-            return hashText(fsSync.readFileSync(file, 'utf-8')) === entry.hash;
-        }),
-        ...chunksJson,
-    ];
-
-    // Remove duplicates by ID
-    const uniqueChunks = Array.from(new Map(finalChunks.map((c) => [c.id, c])).values());
+    const uniqueChunks = Array.from(new Map(allChunksOut.map((c) => [c.id, c])).values());
 
     if (indexJson.length > 0) await writeAsset(outputs.indexFile, JSON.stringify(indexJson, null, 2));
     if (uniqueChunks.length > 0) await writeAsset(outputs.chunksFile, JSON.stringify(uniqueChunks, null, 2));
 
-    // 如果没有增量数据，空写可能破坏 ndjson
     if (vectorsNdjson.length > 0) {
         await fs.writeFile(path.join(process.cwd(), outputs.vectorsFile), vectorsNdjson.join('\n'));
     } else {
@@ -333,17 +382,19 @@ async function main() {
         await fs.rm(path.join(process.cwd(), outputs.vectorsFile)).catch(() => {});
     }
 
-    // 写入状态相关产物
     await fs.writeFile(manifestPath, JSON.stringify(newManifest, null, 2));
     await fs.writeFile(path.join(process.cwd(), 'deletions.json'), JSON.stringify(idsToDelete));
 
     console.log(`\n✨ MCP Index Build Complete`);
     console.log(`--------------------------------`);
-    console.log(`- New Chunks: ${chunksJson.length}`);
+    console.log(`- New Chunks: ${newVectorChunksCount}`);
     console.log(`- Deleted Chunks: ${idsToDelete.length}`);
     console.log(`- Dimensions: ${dimensions}`);
     console.log(`- Assets generated in: ${outputs.mcpDir} and dist/mcp`);
     console.log(`--------------------------------\n`);
 }
 
-main().catch(console.error);
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+    main().catch(console.error);
+}

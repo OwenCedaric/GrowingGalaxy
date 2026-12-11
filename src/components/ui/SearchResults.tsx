@@ -25,6 +25,30 @@ interface McpResult {
     };
 }
 
+export function getCategoryFromUrl(url: string): string {
+    if (url.includes('/gallery/')) return 'Gallery';
+    if (url.includes('/traces/')) return 'Traces';
+    if (url.includes('/projects')) return 'Projects';
+    if (url.includes('/about')) return 'About';
+    if (url.includes('/blog/')) return 'Blog';
+    return 'Page';
+}
+
+export function splitHighlightParts(text: string, q: string): { text: string; match: boolean }[] {
+    if (!q.trim() || !text) return [{ text, match: false }];
+    const words = Array.from(new Set(q.trim().split(/\s+/).filter(Boolean)));
+    if (words.length === 0) return [{ text, match: false }];
+    const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    const pattern = new RegExp(`(${escaped})`, 'gi');
+    const parts = text.split(pattern);
+    return parts
+        .filter((part) => part.length > 0)
+        .map((part) => ({
+            text: part,
+            match: words.some((w) => w.toLowerCase() === part.toLowerCase()),
+        }));
+}
+
 export default function SearchResults() {
     const [query, setQuery] = useState('');
     const [activeTab, setActiveTab] = useState<'keyword' | 'ai'>('keyword');
@@ -103,23 +127,6 @@ export default function SearchResults() {
             performAiSearch(query);
         }
     }, [activeTab, query, hasSearchedAi, isAiLoading, performAiSearch]);
-
-    // Helper to determine the category based on URL
-    const getCategoryFromUrl = (url: string) => {
-        if (url.includes('/gallery/')) return 'Gallery';
-        const isBlog = url.includes('/blog/') || (!url.includes('/gallery/') && !url.includes('/about/'));
-        return isBlog ? 'Blog' : 'About';
-    };
-
-    // Helper to highlight query terms in plain text (for AI search results)
-    const highlightQueryText = (text: string, q: string) => {
-        if (!q.trim() || !text) return text;
-        const words = q.trim().split(/\s+/).filter(Boolean);
-        if (words.length === 0) return text;
-        const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-        const pattern = new RegExp(`(${escaped})`, 'gi');
-        return text.replace(pattern, '<mark>$1</mark>');
-    };
 
     const currentResults = activeTab === 'keyword' ? keywordResults : aiResults;
     const isLoading = activeTab === 'keyword' ? isKeywordLoading : isAiLoading;
@@ -258,12 +265,16 @@ export default function SearchResults() {
                                                           </div>
                                                       </div>
                                                   </div>
-                                                  <div
-                                                      className="search-excerpt text-sm md:text-base text-primary-text/80 dark:text-primary-text/90 leading-relaxed font-light italic border-l border-black/10 dark:border-white/10 pl-6 line-clamp-4"
-                                                      dangerouslySetInnerHTML={{
-                                                          __html: `"${highlightQueryText(r.metadata?.text?.slice(0, 400) || 'No preview available', query)}..."`,
-                                                      }}
-                                                  />
+                                                  <div className="search-excerpt text-sm md:text-base text-primary-text/80 dark:text-primary-text/90 leading-relaxed font-light italic border-l border-black/10 dark:border-white/10 pl-6 line-clamp-4">
+                                                      &ldquo;
+                                                      {splitHighlightParts(
+                                                          r.metadata?.text?.slice(0, 400) || 'No preview available',
+                                                          query,
+                                                      ).map((part, i) =>
+                                                          part.match ? <mark key={i}>{part.text}</mark> : part.text,
+                                                      )}
+                                                      ...&rdquo;
+                                                  </div>
                                               </article>
                                           </SpotlightCard>
                                       </FadeContent>

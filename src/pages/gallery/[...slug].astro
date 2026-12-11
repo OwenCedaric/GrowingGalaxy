@@ -78,7 +78,7 @@ const imageSchemas = photo.images.map((image, index) => ({
         <script type="application/ld+json" is:inline set:html={JSON.stringify(schema)} />
     ))}
 
-    <div class="max-w-6xl mx-auto w-full pt-2 sm:pt-4 pb-28 font-sans px-4 sm:px-6 md:px-8">
+    <div class="max-w-6xl mx-auto w-full pt-2 sm:pt-4 pb-28 font-sans px-4 sm:px-6 md:px-8" data-pagefind-body>
         <!-- Magazine / Editorial Spread Stream (Pure photography, zero text clutter) -->
         <IslandErrorBoundary client:load>
             <ExhibitionStream client:load photo={photo} />

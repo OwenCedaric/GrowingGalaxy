@@ -7,22 +7,66 @@ export interface RenderOptions {
     paddingRatio?: number;
 }
 
-function projectMercator(lat: number, lon: number, centerLon: number): { x: number; y: number } {
-    const rad = Math.PI / 180;
-    const lambda = lon * rad;
-    const phi = Math.max(-85, Math.min(85, lat)) * rad;
-    const lambda0 = centerLon * rad;
+const RAD = Math.PI / 180;
+const HALF_PI_OVER_2 = Math.PI / 4;
+
+// Cache pre-resolved, pre-projected flat coordinate arrays per way to avoid Map.get + trig/log on redraws.
+const projectedWaysCache = new WeakMap<RoadNetwork, Float64Array[]>();
+
+export function projectMercator(lat: number, lon: number, centerLon: number): { x: number; y: number } {
+    const lambda = lon * RAD;
+    const phi = Math.max(-85, Math.min(85, lat)) * RAD;
+    const lambda0 = centerLon * RAD;
     const x = lambda - lambda0;
-    const y = -Math.log(Math.tan(Math.PI / 4 + phi / 2));
+    const y = -Math.log(Math.tan(HALF_PI_OVER_2 + phi * 0.5));
     return { x, y };
 }
 
-export function renderRoadsOnCanvas({
-    canvas,
-    network,
-    isDark = false,
-    paddingRatio = 0.06
-}: RenderOptions): void {
+export function getProjectedWays(network: RoadNetwork): Float64Array[] {
+    const cached = projectedWaysCache.get(network);
+    if (cached) return cached;
+
+    const { centerLon } = network.bounds;
+    const lambda0 = centerLon * RAD;
+    const projNodes = new Map<number, { x: number; y: number }>();
+
+    const out: Float64Array[] = [];
+    for (let i = 0; i < network.ways.length; i++) {
+        const wayNodes = network.ways[i];
+        if (!wayNodes || wayNodes.length < 2) continue;
+
+        let coords: number[] = [];
+        for (let j = 0; j < wayNodes.length; j++) {
+            const nodeId = wayNodes[j];
+            let p = projNodes.get(nodeId);
+            if (!p) {
+                const node = network.nodes.get(nodeId);
+                if (!node) {
+                    // Break stroke at missing nodes instead of connecting across gaps
+                    if (coords.length >= 4) out.push(Float64Array.from(coords));
+                    coords = [];
+                    continue;
+                }
+                const lambda = node.lon * RAD;
+                const phi = Math.max(-85, Math.min(85, node.lat)) * RAD;
+                p = {
+                    x: lambda - lambda0,
+                    y: -Math.log(Math.tan(HALF_PI_OVER_2 + phi * 0.5)),
+                };
+                projNodes.set(nodeId, p);
+            }
+            coords.push(p.x, p.y);
+        }
+        if (coords.length >= 4) {
+            out.push(Float64Array.from(coords));
+        }
+    }
+
+    projectedWaysCache.set(network, out);
+    return out;
+}
+
+export function renderRoadsOnCanvas({ canvas, network, isDark = false, paddingRatio = 0.06 }: RenderOptions): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -40,7 +84,7 @@ export function renderRoadsOnCanvas({
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
 
-    const { bounds, nodes, ways } = network;
+    const { bounds } = network;
     const pMin = projectMercator(bounds.minLat, bounds.minLon, bounds.centerLon);
     const pMax = projectMercator(bounds.maxLat, bounds.maxLon, bounds.centerLon);
 
@@ -51,11 +95,13 @@ export function renderRoadsOnCanvas({
     const availHeight = height * (1 - paddingRatio * 2);
 
     const scale = Math.min(availWidth / projWidth, availHeight / projHeight);
-    const projCenterX = (pMin.x + pMax.x) / 2;
-    const projCenterY = (pMin.y + pMax.y) / 2;
+    const projCenterX = (pMin.x + pMax.x) * 0.5;
+    const projCenterY = (pMin.y + pMax.y) * 0.5;
 
-    const offsetX = width / 2 - projCenterX * scale;
-    const offsetY = height / 2 - projCenterY * scale;
+    const offsetX = width * 0.5 - projCenterX * scale;
+    const offsetY = height * 0.5 - projCenterY * scale;
+
+    const projectedWays = getProjectedWays(network);
 
     ctx.lineWidth = 0.8;
     ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.85)' : 'rgba(10, 15, 20, 0.75)';
@@ -65,26 +111,13 @@ export function renderRoadsOnCanvas({
     ctx.beginPath();
     let drawnSegments = 0;
 
-    for (let i = 0; i < ways.length; i++) {
-        const wayNodes = ways[i];
-        if (!wayNodes || wayNodes.length < 2) continue;
+    for (let i = 0; i < projectedWays.length; i++) {
+        const pts = projectedWays[i];
+        ctx.moveTo(pts[0] * scale + offsetX, pts[1] * scale + offsetY);
 
-        let first = true;
-        for (let j = 0; j < wayNodes.length; j++) {
-            const node = nodes.get(wayNodes[j]);
-            if (!node) continue;
-
-            const p = projectMercator(node.lat, node.lon, bounds.centerLon);
-            const sx = p.x * scale + offsetX;
-            const sy = p.y * scale + offsetY;
-
-            if (first) {
-                ctx.moveTo(sx, sy);
-                first = false;
-            } else {
-                ctx.lineTo(sx, sy);
-                drawnSegments++;
-            }
+        for (let j = 2; j < pts.length; j += 2) {
+            ctx.lineTo(pts[j] * scale + offsetX, pts[j + 1] * scale + offsetY);
+            drawnSegments++;
         }
 
         // Flush in batches to keep canvas pipeline responsive

@@ -60,7 +60,7 @@ const { page } = Astro.props;
                         <article class="flex flex-col md:flex-row gap-2.5 md:gap-8 group relative z-10 md:items-baseline">
                             <div class="w-full md:w-24 flex-shrink-0 flex md:flex-col items-center md:items-start gap-2.5 md:gap-1.5 pt-0.5 md:pt-0 mt-0 md:mt-1.5 font-mono">
                                 <div class="text-secondary-text/80 dark:text-zinc-400 group-hover:text-black dark:group-hover:text-zinc-200 transition-colors font-mono text-[11px] md:text-xs">
-                                    {`${post.data.pubDate.getFullYear()}.${String(post.data.pubDate.getMonth() + 1).padStart(2, '0')}.${String(post.data.pubDate.getDate()).padStart(2, '0')}`}
+                                    {`${post.data.pubDate.getUTCFullYear()}.${String(post.data.pubDate.getUTCMonth() + 1).padStart(2, '0')}.${String(post.data.pubDate.getUTCDate()).padStart(2, '0')}`}
                                 </div>
                                 <span class="w-1 h-1 rounded-full bg-gray-300 dark:bg-zinc-600 md:hidden"></span>
                                 <div class="text-[9.5px] md:text-[10px] font-medium uppercase tracking-widest text-secondary-text/70 dark:text-zinc-400 group-hover:text-black dark:group-hover:text-zinc-300 transition-colors">

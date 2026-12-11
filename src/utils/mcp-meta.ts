@@ -19,15 +19,34 @@ export interface MCPMeta {
     raw_url: string;
 }
 
+export function getCanonicalUrl(namespace: string, slug: string): string {
+    let rawUrl: string;
+    if (namespace === 'blog') {
+        rawUrl = `${SITE_CONFIG.site}/blog/${slug}`;
+    } else if (namespace === 'traces') {
+        rawUrl = `${SITE_CONFIG.site}/traces/${slug}`;
+    } else if (namespace === 'projects') {
+        rawUrl = `${SITE_CONFIG.site}/projects#${slug}`;
+    } else {
+        rawUrl = `${SITE_CONFIG.site}/${slug}`;
+    }
+    return rawUrl.replace(/\/+/g, '/').replace(':/', '://');
+}
+
 /**
  * Supplements markdown content with MCP-specific metadata in frontmatter.
  * This is used for the raw file generation.
  */
-export function supplementMCPMeta(content: string, slug: string, overrideNamespace?: string, extension: string = '.md'): string {
+export function supplementMCPMeta(
+    content: string,
+    slug: string,
+    overrideNamespace?: string,
+    extension: string = '.md',
+): string {
     const { data, content: body } = matter(content);
 
     // Detect namespace
-    const detectedNamespace = (slug.includes('/') ? 'blog' : 'pages');
+    const detectedNamespace = slug.includes('/') ? 'blog' : 'pages';
     const namespace = overrideNamespace || detectedNamespace;
 
     // Ensure ID is the full slug
@@ -59,22 +78,8 @@ export function supplementMCPMeta(content: string, slug: string, overrideNamespa
         }
     }
 
-    // Determine canonical URL based on namespace
-    let standardCanonical: string;
-    if (namespace === 'blog') {
-        standardCanonical = `${SITE_CONFIG.site}/blog/${slug}`;
-    } else if (namespace === 'traces') {
-        standardCanonical = `${SITE_CONFIG.site}/traces/${slug}`;
-    } else if (namespace === 'projects') {
-        standardCanonical = `${SITE_CONFIG.site}/projects#${slug}`;
-    } else {
-        standardCanonical = `${SITE_CONFIG.site}/${slug}`;
-    }
-    standardCanonical = standardCanonical.replace(/\/+/g, '/').replace(':/', '://');
-    const standardRaw = `${SITE_CONFIG.site}/raw/${namespace}/${slug}${extension}`.replace(/\/+/g, '/').replace(':/', '://');
-
-    data.canonical_url = standardCanonical;
-    data.raw_url = standardRaw;
+    data.canonical_url = getCanonicalUrl(namespace, slug);
+    data.raw_url = `${SITE_CONFIG.site}/raw/${namespace}/${slug}${extension}`.replace(/\/+/g, '/').replace(':/', '://');
 
     return matter.stringify(body, data);
 }

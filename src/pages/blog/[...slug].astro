@@ -115,6 +115,7 @@ const blogCopyright = {
                                 year: 'numeric',
                                 month: 'long',
                                 day: 'numeric',
+                                timeZone: 'UTC',
                             })}
                         </span>
                         <div class="flex items-center gap-3">
@@ -160,7 +161,7 @@ const blogCopyright = {
                                 </span>
                                 <div class="flex flex-col gap-1.5 text-[15px] font-sans text-primary-text">
                                     <p class="opacity-90 font-light">
-                                        &copy; {entry.data.pubDate.getFullYear()}{' '}
+                                        &copy; {entry.data.pubDate.getUTCFullYear()}{' '}
                                         <span class="font-medium">{blogCopyright.author}</span>. All rights reserved.
                                     </p>
                                     <p class="opacity-60 text-sm font-light max-w-2xl leading-relaxed">

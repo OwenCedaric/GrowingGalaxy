@@ -51,10 +51,10 @@ function extractTraceInfo(body: string) {
     };
 }
 
-// Group by year descending
+// Group by year descending (UTC to avoid local-timezone drift on midnight ISO dates)
 const tracesByYear = allTraces.reduce(
     (acc, trace) => {
-        const year = trace.data.endDate.getFullYear();
+        const year = trace.data.endDate.getUTCFullYear();
         if (!acc[year]) acc[year] = [];
         acc[year].push(trace);
         return acc;

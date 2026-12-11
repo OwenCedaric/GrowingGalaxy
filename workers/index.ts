@@ -8,6 +8,16 @@ export interface Env {
     ASSETS: Fetcher;
 }
 
+interface ChunkRecord {
+    id: string;
+    doc_id?: string;
+    text: string;
+    url: string;
+    canonical_url: string;
+}
+
+const chunksIndexCache = new Map<string, { list: ChunkRecord[]; byId: Map<string, ChunkRecord> }>();
+
 export default {
     async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
         const url = new URL(request.url);
@@ -88,41 +98,52 @@ export default {
 };
 
 /**
- * Checks whether the request Accept header prefers text/markdown over text/html.
+ * Checks whether the request Accept header prefers text/markdown over text/html per RFC 9110 q-values.
  */
-function prefersMarkdown(acceptHeader: string | null): boolean {
+export function prefersMarkdown(acceptHeader: string | null): boolean {
     if (!acceptHeader) return false;
     const lower = acceptHeader.toLowerCase();
     if (!lower.includes('text/markdown')) return false;
 
-    // Parse q-values if both text/markdown and text/html are present
-    let mdQ = 1;
-    let htmlQ = 0;
-    let hasHtml = false;
+    let mdQ: number | null = null;
+    let htmlQ: number | null = null;
+    let textStarQ: number | null = null;
+    let starQ: number | null = null;
 
     for (const part of lower.split(',')) {
         const [mediaRaw, ...params] = part.trim().split(';');
         const media = mediaRaw.trim();
         let q = 1;
+        let validQ = true;
         for (const param of params) {
-            const match = param.trim().match(/^q=([0-9.]+)$/);
-            if (match) q = parseFloat(match[1]);
+            const trimmed = param.trim();
+            if (trimmed.startsWith('q=')) {
+                const match = trimmed.match(/^q=(0(?:\.[0-9]{1,3})?|1(?:\.0{1,3})?)$/);
+                if (match) {
+                    q = parseFloat(match[1]);
+                } else {
+                    validQ = false;
+                }
+            }
         }
+        if (!validQ) continue;
+
         if (media === 'text/markdown') mdQ = q;
-        if (media === 'text/html') {
-            hasHtml = true;
-            htmlQ = q;
-        }
+        else if (media === 'text/html') htmlQ = q;
+        else if (media === 'text/*') textStarQ = q;
+        else if (media === '*/*') starQ = q;
     }
 
-    return mdQ > 0 && (!hasHtml || mdQ >= htmlQ);
+    if (mdQ === null || mdQ <= 0) return false;
+    const effectiveHtmlQ = htmlQ ?? textStarQ ?? starQ;
+    return effectiveHtmlQ === null || mdQ >= effectiveHtmlQ;
 }
 
 /**
  * Maps conventional .md paths (e.g. /blog/2026/post.md, /blog/2026/post/index.md,
  * /traces/2025/tokyo-04.md, /about.md) to their /raw/ markdown asset path.
  */
-function resolveMarkdownAssetPath(pathname: string): string | null {
+export function resolveMarkdownAssetPath(pathname: string): string | null {
     if (pathname.startsWith('/raw/')) return null;
 
     let cleanPath = pathname;
@@ -132,14 +153,10 @@ function resolveMarkdownAssetPath(pathname: string): string | null {
 
     if (!cleanPath.endsWith('.md')) return null;
 
-    if (cleanPath.startsWith('/blog/') && cleanPath.length > '/blog/.md'.length) {
-        return `/raw${cleanPath}`;
-    }
-    if (cleanPath.startsWith('/traces/') && cleanPath.length > '/traces/.md'.length) {
-        return `/raw${cleanPath}`;
-    }
-    if (cleanPath.startsWith('/projects/') && cleanPath.length > '/projects/.md'.length) {
-        return `/raw${cleanPath}`;
+    for (const prefix of ['/blog/', '/traces/', '/projects/']) {
+        if (cleanPath.startsWith(prefix) && cleanPath.length > prefix.length + '.md'.length) {
+            return `/raw${cleanPath}`;
+        }
     }
 
     // Top-level page such as /about.md -> /raw/pages/about.md
@@ -151,18 +168,21 @@ function resolveMarkdownAssetPath(pathname: string): string | null {
     return null;
 }
 
+const STATIC_EXT_REGEX = /\.(?:html?|xml|txt|json|css|js|mjs|woff2?|eot|ttf|otf|avif|webp|png|jpe?g|gif|svg|ico|pbf)$/i;
+
 /**
  * Maps canonical HTML article/page URLs to their /raw/ markdown asset path for content negotiation.
  */
-function resolveContentNegotiationPath(pathname: string): string | null {
+export function resolveContentNegotiationPath(pathname: string): string | null {
     const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-    if (normalized === '/' || normalized.includes('.')) return null;
-
-    if (normalized.startsWith('/blog/') && normalized.length > '/blog/'.length) {
-        return `/raw${normalized}.md`;
+    if (normalized === '/' || normalized.startsWith('/raw/') || STATIC_EXT_REGEX.test(normalized)) {
+        return null;
     }
-    if (normalized.startsWith('/traces/') && normalized.length > '/traces/'.length) {
-        return `/raw${normalized}.md`;
+
+    for (const prefix of ['/blog/', '/traces/', '/projects/']) {
+        if (normalized.startsWith(prefix) && normalized.length > prefix.length) {
+            return `/raw${normalized}.md`;
+        }
     }
 
     // Top-level page such as /about -> /raw/pages/about.md
@@ -215,14 +235,263 @@ function corsHeaders() {
     };
 }
 
-async function handleMcpRequest(url: URL, request: Request, env: Env): Promise<Response> {
-    const path = url.pathname;
-    const { routes, server, ai, search } = MCP_CONFIG;
+function getProfilePayload() {
+    return {
+        title: SITE_CONFIG.title,
+        description: SITE_CONFIG.description,
+        author: SITE_CONFIG.author,
+        authorPhonetic: SITE_CONFIG.authorPhonetic,
+        signature: SITE_CONFIG.signature,
+        site: SITE_CONFIG.site,
+        elsewhere: SITE_CONFIG.elsewhere,
+    };
+}
 
-    // Input validation constants
-    const MAX_QUERY_LENGTH = 500;
-    const MIN_TOP_K = 1;
-    const MAX_TOP_K = 50;
+const MAX_QUERY_LENGTH = 500;
+const MIN_TOP_K = 1;
+const MAX_TOP_K = 50;
+
+function resolveTopK(rawTopK: unknown, defaultTopK: number): number {
+    if (rawTopK === undefined || rawTopK === null || rawTopK === '') return defaultTopK;
+    const numeric = Number(rawTopK);
+    if (!Number.isFinite(numeric)) return defaultTopK;
+    return Math.max(MIN_TOP_K, Math.min(MAX_TOP_K, Math.trunc(numeric)));
+}
+
+async function performVectorSearch(env: Env, rawQuery: unknown, rawTopK: unknown, namespace?: unknown) {
+    const { ai, search } = MCP_CONFIG;
+    const query = String(rawQuery).slice(0, MAX_QUERY_LENGTH);
+    const topK = resolveTopK(rawTopK, search.defaultTopK);
+
+    const aiResp = await runAiWithRetry(env, ai.cloudflareModel, { text: query });
+    if (!aiResp?.data) {
+        return { results: [], error: aiResp?.error || 'Embedding failed' };
+    }
+
+    const vector = Array.isArray(aiResp.data[0]) ? aiResp.data[0] : aiResp.data;
+    if (!Array.isArray(vector)) {
+        return { results: [], error: 'Invalid vector format' };
+    }
+
+    const requestedNamespace = namespace && namespace !== 'all' ? namespace : null;
+    const fetchTopK = requestedNamespace ? Math.max(topK * 3, 15) : topK;
+
+    const m = await env.VECTORIZE.query(vector, { topK: fetchTopK, returnMetadata: true });
+    let matches = m.matches || [];
+    if (requestedNamespace) {
+        matches = matches.filter((x: any) => x.metadata?.namespace === requestedNamespace);
+    }
+
+    const results = matches.slice(0, topK).map((x: any) => ({
+        chunk_id: x.id,
+        score: x.score,
+        metadata: x.metadata || {},
+    }));
+    return { results };
+}
+
+async function performContextLookup(request: Request, env: Env, chunkIds: unknown) {
+    if (!Array.isArray(chunkIds)) {
+        return { invalidParams: 'chunk_ids must be an array of strings' as const };
+    }
+
+    const chunksPath = (MCP_CONFIG.routes as any).chunksJson || '/mcp/chunks.json';
+    const cacheKey = new URL(chunksPath, request.url).toString();
+
+    let indexed = chunksIndexCache.get(cacheKey);
+    if (!indexed) {
+        const res = await env.ASSETS.fetch(new Request(cacheKey));
+        if (!res.ok) return { error: 'Chunks Error' as const };
+        const list = (await res.json()) as ChunkRecord[];
+        const byId = new Map<string, ChunkRecord>();
+        for (const c of list) byId.set(c.id, c);
+        indexed = { list, byId };
+        chunksIndexCache.set(cacheKey, indexed);
+    }
+
+    const matched: ChunkRecord[] = [];
+    for (const cid of chunkIds) {
+        if (typeof cid !== 'string') continue;
+        const hit = indexed.byId.get(cid);
+        if (hit) matched.push(hit);
+    }
+
+    return {
+        context: matched.map((c) => ({
+            chunk_id: c.id,
+            text: c.text,
+            url: c.url,
+            canonical_url: c.canonical_url,
+        })),
+    };
+}
+
+function isNotificationOrResponseMsg(msg: any): boolean {
+    if (!msg || typeof msg !== 'object') return false;
+    const hasId = Object.prototype.hasOwnProperty.call(msg, 'id') && msg.id !== undefined;
+    return (
+        !hasId ||
+        Boolean(msg.method?.startsWith('notifications/')) ||
+        (!msg.method && (msg.result !== undefined || msg.error !== undefined))
+    );
+}
+
+async function processJsonRpcMessage(msg: any, request: Request, env: Env): Promise<Record<string, any> | null> {
+    if (!msg || typeof msg !== 'object') {
+        return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+    }
+
+    const { server, search } = MCP_CONFIG;
+    const { method, params, id } = msg;
+
+    if (method === 'initialize') {
+        return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+                protocolVersion: server.protocolVersion,
+                capabilities: { tools: {}, resources: {} },
+                serverInfo: { name: server.name, version: server.version },
+            },
+        };
+    }
+
+    if (isNotificationOrResponseMsg(msg)) {
+        return null;
+    }
+
+    if (method === 'resources/list') {
+        return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+                resources: [
+                    {
+                        uri: 'site://profile',
+                        name: 'Site & Author Profile',
+                        description:
+                            'Basic site metadata, author bio, phonetic pronunciation, and digital garden overview.',
+                        mimeType: 'application/json',
+                    },
+                    {
+                        uri: 'site://elsewhere',
+                        name: 'Elsewhere (Social & External Channels)',
+                        description:
+                            "Author's public social platforms, handles, and communication channels (X, GitHub, Instagram, Email).",
+                        mimeType: 'application/json',
+                    },
+                ],
+            },
+        };
+    }
+
+    if (method === 'resources/read') {
+        const { uri } = params || {};
+        if (uri === 'site://elsewhere') {
+            return {
+                jsonrpc: '2.0',
+                id,
+                result: {
+                    contents: [
+                        {
+                            uri: 'site://elsewhere',
+                            mimeType: 'application/json',
+                            text: JSON.stringify(
+                                { author: SITE_CONFIG.author, elsewhere: SITE_CONFIG.elsewhere },
+                                null,
+                                2,
+                            ),
+                        },
+                    ],
+                },
+            };
+        }
+        if (uri === 'site://profile') {
+            return {
+                jsonrpc: '2.0',
+                id,
+                result: {
+                    contents: [
+                        {
+                            uri: 'site://profile',
+                            mimeType: 'application/json',
+                            text: JSON.stringify(getProfilePayload(), null, 2),
+                        },
+                    ],
+                },
+            };
+        }
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: `Resource not found: ${uri}` } };
+    }
+
+    if (method === 'tools/list') {
+        return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+                tools: [
+                    {
+                        name: 'search',
+                        description: 'Semantically search the blog, projects, traces, and pages.',
+                        inputSchema: {
+                            type: 'object',
+                            properties: {
+                                query: { type: 'string', description: 'Search query or natural language question.' },
+                                top_k: {
+                                    type: 'number',
+                                    default: search.defaultTopK,
+                                    description: 'Maximum number of results to return.',
+                                },
+                                namespace: {
+                                    type: 'string',
+                                    description:
+                                        "Filter by content namespace (e.g. 'all', 'blog', 'projects', 'traces', 'pages')",
+                                    enum: ['all', 'blog', 'projects', 'traces', 'pages'],
+                                    default: 'all',
+                                },
+                            },
+                            required: ['query'],
+                        },
+                    },
+                    {
+                        name: 'get_context',
+                        description: 'Retrieve original markdown content for specific chunks.',
+                        inputSchema: {
+                            type: 'object',
+                            properties: { chunk_ids: { type: 'array', items: { type: 'string' } } },
+                            required: ['chunk_ids'],
+                        },
+                    },
+                ],
+            },
+        };
+    }
+
+    if (method === 'tools/call') {
+        const { name, arguments: args } = params || {};
+        if (name === 'search') {
+            if (!args?.query || typeof args.query !== 'string') {
+                return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: query is required' } };
+            }
+            const payload = await performVectorSearch(env, args.query, args.top_k, args.namespace);
+            return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } };
+        }
+        if (name === 'get_context') {
+            const payload = await performContextLookup(request, env, args?.chunk_ids);
+            if ('invalidParams' in payload) {
+                return { jsonrpc: '2.0', id, error: { code: -32602, message: payload.invalidParams } };
+            }
+            return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } };
+        }
+        return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } };
+    }
+
+    return { jsonrpc: '2.0', id, result: {} };
+}
+
+export async function handleMcpRequest(url: URL, request: Request, env: Env): Promise<Response> {
+    const path = url.pathname;
+    const { routes, server } = MCP_CONFIG;
 
     // 1. 处理 GET 请求 (SSE 握手与元数据)
     if (request.method === 'GET') {
@@ -231,22 +500,7 @@ async function handleMcpRequest(url: URL, request: Request, env: Env): Promise<R
         }
 
         if (path === routes.profile || path === '/mcp/profile' || path === '/mcp/elsewhere') {
-            return new Response(
-                JSON.stringify(
-                    {
-                        title: SITE_CONFIG.title,
-                        description: SITE_CONFIG.description,
-                        author: SITE_CONFIG.author,
-                        authorPhonetic: SITE_CONFIG.authorPhonetic,
-                        signature: SITE_CONFIG.signature,
-                        site: SITE_CONFIG.site,
-                        elsewhere: SITE_CONFIG.elsewhere,
-                    },
-                    null,
-                    2,
-                ),
-                { headers: corsHeaders() },
-            );
+            return new Response(JSON.stringify(getProfilePayload(), null, 2), { headers: corsHeaders() });
         }
 
         if (path === routes.listDocs) {
@@ -281,275 +535,65 @@ async function handleMcpRequest(url: URL, request: Request, env: Env): Promise<R
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const body = (await request.json()) as any;
 
-            // 处理 batch 请求中全为 Notifications 或 Responses 的场景 (MCP 传输层规范)
             if (Array.isArray(body)) {
-                const isNotificationOrResponse = (msg: any) =>
-                    msg &&
-                    typeof msg === 'object' &&
-                    (!msg.id ||
-                        msg.method?.startsWith('notifications/') ||
-                        (!msg.method && (msg.result !== undefined || msg.error !== undefined)));
-                if (body.length > 0 && body.every(isNotificationOrResponse)) {
+                if (body.length === 0) {
+                    return mcpError(null, -32600, 'Invalid Request: empty batch');
+                }
+                if (body.every(isNotificationOrResponseMsg)) {
                     return new Response(null, { status: 202, headers: corsHeaders() });
                 }
+                const responses = [];
+                for (const item of body) {
+                    const resObj = await processJsonRpcMessage(item, request, env);
+                    if (resObj !== null) responses.push(resObj);
+                }
+                if (responses.length === 0) {
+                    return new Response(null, { status: 202, headers: corsHeaders() });
+                }
+                return new Response(JSON.stringify(responses), { headers: corsHeaders() });
             }
 
-            const { method, params, id, jsonrpc } = body || {};
-
-            if (method || jsonrpc === '2.0') {
-                if (method === 'initialize') {
-                    return mcpResponse(id, {
-                        protocolVersion: server.protocolVersion,
-                        capabilities: { tools: {}, resources: {} },
-                        serverInfo: { name: server.name, version: server.version },
-                    });
-                }
-
-                // MCP Streamable HTTP 规范：当 Server 收到仅包含 Notifications 或 Responses 的 payload 时，必须返回 202 Accepted（且无 body）
-                if (
-                    !id ||
-                    method?.startsWith('notifications/') ||
-                    (!method && (body.result !== undefined || body.error !== undefined))
-                ) {
+            if (body && typeof body === 'object' && (body.method || body.jsonrpc === '2.0')) {
+                const resObj = await processJsonRpcMessage(body, request, env);
+                if (resObj === null) {
                     return new Response(null, { status: 202, headers: corsHeaders() });
                 }
-
-                if (method === 'resources/list') {
-                    return mcpResponse(id, {
-                        resources: [
-                            {
-                                uri: 'site://profile',
-                                name: 'Site & Author Profile',
-                                description:
-                                    'Basic site metadata, author bio, phonetic pronunciation, and digital garden overview.',
-                                mimeType: 'application/json',
-                            },
-                            {
-                                uri: 'site://elsewhere',
-                                name: 'Elsewhere (Social & External Channels)',
-                                description:
-                                    "Author's public social platforms, handles, and communication channels (X, GitHub, Instagram, Email).",
-                                mimeType: 'application/json',
-                            },
-                        ],
-                    });
-                }
-
-                if (method === 'resources/read') {
-                    const { uri } = params || {};
-                    if (uri === 'site://elsewhere') {
-                        return mcpResponse(id, {
-                            contents: [
-                                {
-                                    uri: 'site://elsewhere',
-                                    mimeType: 'application/json',
-                                    text: JSON.stringify(
-                                        {
-                                            author: SITE_CONFIG.author,
-                                            elsewhere: SITE_CONFIG.elsewhere,
-                                        },
-                                        null,
-                                        2,
-                                    ),
-                                },
-                            ],
-                        });
-                    }
-                    if (uri === 'site://profile') {
-                        return mcpResponse(id, {
-                            contents: [
-                                {
-                                    uri: 'site://profile',
-                                    mimeType: 'application/json',
-                                    text: JSON.stringify(
-                                        {
-                                            title: SITE_CONFIG.title,
-                                            description: SITE_CONFIG.description,
-                                            author: SITE_CONFIG.author,
-                                            authorPhonetic: SITE_CONFIG.authorPhonetic,
-                                            signature: SITE_CONFIG.signature,
-                                            site: SITE_CONFIG.site,
-                                            elsewhere: SITE_CONFIG.elsewhere,
-                                        },
-                                        null,
-                                        2,
-                                    ),
-                                },
-                            ],
-                        });
-                    }
-                    return mcpError(id, -32602, `Resource not found: ${uri}`);
-                }
-
-                if (method === 'tools/list') {
-                    return mcpResponse(id, {
-                        tools: [
-                            {
-                                name: 'search',
-                                description: 'Semantically search the blog, projects, traces, and pages.',
-                                inputSchema: {
-                                    type: 'object',
-                                    properties: {
-                                        query: {
-                                            type: 'string',
-                                            description: 'Search query or natural language question.',
-                                        },
-                                        top_k: {
-                                            type: 'number',
-                                            default: search.defaultTopK,
-                                            description: 'Maximum number of results to return.',
-                                        },
-                                        namespace: {
-                                            type: 'string',
-                                            description:
-                                                "Filter by content namespace (e.g. 'all', 'blog', 'projects', 'traces', 'pages')",
-                                            enum: ['all', 'blog', 'projects', 'traces', 'pages'],
-                                            default: 'all',
-                                        },
-                                    },
-                                    required: ['query'],
-                                },
-                            },
-                            {
-                                name: 'get_context',
-                                description: 'Retrieve original markdown content for specific chunks.',
-                                inputSchema: {
-                                    type: 'object',
-                                    properties: { chunk_ids: { type: 'array', items: { type: 'string' } } },
-                                    required: ['chunk_ids'],
-                                },
-                            },
-                        ],
-                    });
-                }
-
-                if (method === 'tools/call') {
-                    const { name, arguments: args } = params || {};
-                    if (name === 'search' && args?.query) {
-                        // Input validation
-                        const query = String(args.query).slice(0, MAX_QUERY_LENGTH);
-                        const topK = Math.max(MIN_TOP_K, Math.min(MAX_TOP_K, Number(args.top_k) || search.defaultTopK));
-
-                        const aiResp = await runAiWithRetry(env, ai.cloudflareModel, { text: query });
-                        if (!aiResp?.data) {
-                            return mcpResponse(id, {
-                                content: [
-                                    {
-                                        type: 'text',
-                                        text: JSON.stringify({
-                                            results: [],
-                                            error: aiResp?.error || 'Embedding failed',
-                                        }),
-                                    },
-                                ],
-                            });
-                        }
-
-                        const vector = Array.isArray(aiResp.data[0]) ? aiResp.data[0] : aiResp.data;
-                        if (!Array.isArray(vector)) {
-                            return mcpResponse(id, {
-                                content: [
-                                    {
-                                        type: 'text',
-                                        text: JSON.stringify({ results: [], error: 'Invalid vector format' }),
-                                    },
-                                ],
-                            });
-                        }
-
-                        const requestedNamespace = args.namespace && args.namespace !== 'all' ? args.namespace : null;
-                        const fetchTopK = requestedNamespace ? Math.max(topK * 3, 15) : topK;
-
-                        const m = await env.VECTORIZE.query(vector, { topK: fetchTopK, returnMetadata: true });
-                        let matches = m.matches || [];
-                        if (requestedNamespace) {
-                            matches = matches.filter((x: any) => x.metadata?.namespace === requestedNamespace);
-                        }
-
-                        const results = matches.slice(0, topK).map((x: any) => ({
-                            chunk_id: x.id,
-                            score: x.score,
-                            metadata: x.metadata || {},
-                        }));
-                        return mcpResponse(id, { content: [{ type: 'text', text: JSON.stringify({ results }) }] });
-                    }
-                    if (name === 'get_context' && args?.chunk_ids) {
-                        const chunksPath = (routes as any).chunksJson || '/mcp/chunks.json';
-                        const res = await env.ASSETS.fetch(new Request(new URL(chunksPath, request.url)));
-                        if (!res.ok)
-                            return mcpResponse(id, {
-                                content: [{ type: 'text', text: JSON.stringify({ error: 'Chunks Error' }) }],
-                            });
-                        const allChunks = (await res.json()) as any[];
-                        const context = allChunks
-                            .filter((c) => args.chunk_ids.includes(c.id))
-                            .map((c) => ({ chunk_id: c.id, text: c.text, url: c.url, canonical_url: c.canonical_url }));
-                        return mcpResponse(id, { content: [{ type: 'text', text: JSON.stringify({ context }) }] });
-                    }
-                }
-
-                return mcpResponse(id, {});
+                return new Response(JSON.stringify(resObj), { headers: corsHeaders() });
             }
 
             // 处理遗留自定义 POST API
-            if (path === routes.search && body.query) {
-                const query = String(body.query).slice(0, MAX_QUERY_LENGTH);
-                const topK = Math.max(MIN_TOP_K, Math.min(MAX_TOP_K, Number(body.top_k) || search.defaultTopK));
+            if (path === routes.search && body?.query) {
+                const payload = await performVectorSearch(env, body.query, body.top_k, undefined);
+                return new Response(JSON.stringify(payload), { headers: corsHeaders() });
+            }
 
-                const aiResp = await runAiWithRetry(env, ai.cloudflareModel, { text: query });
-                if (!aiResp?.data) {
-                    return new Response(JSON.stringify({ results: [], error: aiResp?.error || 'Embedding failed' }), {
+            if (path === routes.context && body?.chunk_ids) {
+                const payload = await performContextLookup(request, env, body.chunk_ids);
+                if ('invalidParams' in payload) {
+                    return new Response(JSON.stringify({ error: payload.invalidParams }), {
+                        status: 400,
                         headers: corsHeaders(),
                     });
                 }
-
-                const vector = Array.isArray(aiResp.data[0]) ? aiResp.data[0] : aiResp.data;
-                if (!Array.isArray(vector)) {
-                    return new Response(JSON.stringify({ results: [], error: 'Invalid vector format' }), {
-                        headers: corsHeaders(),
-                    });
+                if ('error' in payload) {
+                    return new Response(JSON.stringify(payload), { status: 500, headers: corsHeaders() });
                 }
-
-                const m = await env.VECTORIZE.query(vector, { topK, returnMetadata: true });
-                const results = (m.matches || []).map((x: any) => ({
-                    chunk_id: x.id,
-                    score: x.score,
-                    metadata: x.metadata || {},
-                }));
-                return new Response(JSON.stringify({ results }), { headers: corsHeaders() });
+                return new Response(JSON.stringify(payload), { headers: corsHeaders() });
             }
 
-            if (path === routes.context && body.chunk_ids) {
-                const chunksPath = (routes as any).chunksJson || '/mcp/chunks.json';
-                const res = await env.ASSETS.fetch(new Request(new URL(chunksPath, request.url)));
-                if (!res.ok)
-                    return new Response(JSON.stringify({ error: 'Chunks Error' }), {
-                        status: 500,
-                        headers: corsHeaders(),
-                    });
-                const allChunks = (await res.json()) as any[];
-                const context = allChunks
-                    .filter((c) => body.chunk_ids.includes(c.id))
-                    .map((c) => ({ chunk_id: c.id, text: c.text, url: c.url, canonical_url: c.canonical_url }));
-                return new Response(JSON.stringify({ context }), { headers: corsHeaders() });
-            }
-
-            return new Response(JSON.stringify({ error: 'Method not found or invalid body', path, method }), {
-                status: 404,
-                headers: corsHeaders(),
-            });
+            return new Response(
+                JSON.stringify({ error: 'Method not found or invalid body', path, method: body?.method }),
+                {
+                    status: 404,
+                    headers: corsHeaders(),
+                },
+            );
         } catch (_e: unknown) {
             return new Response(JSON.stringify({ error: 'Invalid request' }), { status: 400, headers: corsHeaders() });
         }
     }
 
     return new Response('Not Found', { status: 404, headers: corsHeaders() });
-}
-
-function mcpResponse(id: any, result: any) {
-    return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), {
-        headers: corsHeaders(),
-    });
 }
 
 function mcpError(id: any, code: number, message: string) {
@@ -561,7 +605,7 @@ function mcpError(id: any, code: number, message: string) {
 /**
  * Run Workers AI with a simple retry mechanism to handle capacity errors
  */
-async function runAiWithRetry(env: Env, model: string, input: any, retries = 2): Promise<any> {
+export async function runAiWithRetry(env: Env, model: string, input: any, retries = 2): Promise<any> {
     let lastError: any = null;
     for (let i = 0; i <= retries; i++) {
         try {
@@ -570,7 +614,6 @@ async function runAiWithRetry(env: Env, model: string, input: any, retries = 2):
             throw new Error(JSON.stringify(resp));
         } catch (e: any) {
             lastError = e;
-            // If it's a capacity error, wait a bit and retry
             if (e.message?.includes('capacity') || e.message?.includes('429')) {
                 await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
                 continue;

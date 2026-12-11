@@ -87,12 +87,13 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
             </div>
 
             <!-- Right Column: Projects Stack (~60%) -->
-            <div class="w-full lg:w-7/12 flex-1 flex flex-col gap-3.5 sm:gap-4">
+            <div class="w-full lg:w-7/12 flex-1 flex flex-col gap-3.5 sm:gap-4" data-pagefind-body>
                 {page.data.map((entry: ProjectEntry, index: number) => (
                     <FadeContent client:visible delay={index * 60} duration={500} blur={true}>
                         <SpotlightCard
+                            id={entry.id}
                             client:visible
-                            className="p-4 sm:p-5 relative group border border-transparent dark:border-white/[0.08] dark:hover:border-white/20 dark:bg-white/[0.015] dark:hover:bg-white/[0.035] transition-all duration-300"
+                            className="scroll-mt-32 p-4 sm:p-5 relative group border border-transparent dark:border-white/[0.08] dark:hover:border-white/20 dark:bg-white/[0.015] dark:hover:bg-white/[0.035] transition-all duration-300"
                         >
                             {/* Stretched main link for the entire card */}
                             {(entry.data.url || entry.data.github) && (
