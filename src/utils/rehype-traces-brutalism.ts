@@ -1,5 +1,6 @@
 import { visit } from 'unist-util-visit';
 import { toString } from 'hast-util-to-string';
+import { toViewTransitionIdent } from './view-transition';
 
 type HastRoot = Parameters<typeof toString>[0] & { children?: unknown[] };
 
@@ -25,10 +26,13 @@ interface VFileLike {
 export default function rehypeTracesBrutalism() {
     return (tree: HastRoot, file: VFileLike) => {
         const filePath = file.path || (file.history && file.history[0]) || '';
+        const normalizedPath = filePath.replace(/\\/g, '/');
         // Only run for traces
-        if (!filePath.includes('/content/traces/')) {
+        if (!normalizedPath.includes('/content/traces/')) {
             return;
         }
+        const traceSlug = normalizedPath.split('/content/traces/')[1]?.replace(/\.(?:md|mdx)$/i, '') ?? '';
+        let firstImageMarked = false;
 
         // 1. Hijack Headers
         visit(tree, 'element', (rawNode) => {
@@ -69,10 +73,15 @@ export default function rehypeTracesBrutalism() {
 
                 if (imgChild && !hasTextContent) {
                     // It's an image wrapper <p>. We change it to a <div>
-                    node.tagName = 'div';
-                    node.properties = {
+                    const wrapperProps: Record<string, unknown> = {
                         className: ['relative', 'block', 'w-full', 'mb-2', 'traces-image-wrapper'], // traces-image-wrapper used as a marker
                     };
+                    if (!firstImageMarked && traceSlug) {
+                        firstImageMarked = true;
+                        wrapperProps.style = `view-transition-name: ${toViewTransitionIdent('trace-img-container', traceSlug)}`;
+                    }
+                    node.tagName = 'div';
+                    node.properties = wrapperProps;
 
                     const newImgNode: HastElement = {
                         type: 'element',

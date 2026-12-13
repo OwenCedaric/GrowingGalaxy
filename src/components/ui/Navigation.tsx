@@ -5,9 +5,11 @@ import { RiSearchLine, RiCloseLine } from '@remixicon/react';
 const subscribeUrlQuery = (onStoreChange: () => void) => {
     document.addEventListener('astro:page-load', onStoreChange);
     window.addEventListener('popstate', onStoreChange);
+    window.addEventListener('search-url-change', onStoreChange);
     return () => {
         document.removeEventListener('astro:page-load', onStoreChange);
         window.removeEventListener('popstate', onStoreChange);
+        window.removeEventListener('search-url-change', onStoreChange);
     };
 };
 
@@ -41,11 +43,16 @@ export default function Navigation({ title, logoSrc, navItems, pathname = '' }: 
             setCurrentPath(window.location.pathname);
             setDraftSearchQuery(null);
         };
+        const handleSearchUrlChange = () => {
+            setDraftSearchQuery(null);
+        };
         document.addEventListener('astro:after-swap', handlePageChange);
         document.addEventListener('astro:page-load', handlePageChange);
+        window.addEventListener('search-url-change', handleSearchUrlChange);
         return () => {
             document.removeEventListener('astro:after-swap', handlePageChange);
             document.removeEventListener('astro:page-load', handlePageChange);
+            window.removeEventListener('search-url-change', handleSearchUrlChange);
         };
     }, []);
 
@@ -73,9 +80,17 @@ export default function Navigation({ title, logoSrc, navItems, pathname = '' }: 
 
     const handleSearchSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (searchQuery.trim()) {
-            window.location.href = `/search?q=${encodeURIComponent(searchQuery)}`;
+        const trimmed = searchQuery.trim();
+        if (!trimmed) return;
+        if (currentPath.startsWith('/search')) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('q', trimmed);
+            window.history.pushState({}, '', url);
+            window.dispatchEvent(new CustomEvent('search-url-change'));
+            setDraftSearchQuery(null);
+            return;
         }
+        window.location.href = `/search?q=${encodeURIComponent(trimmed)}`;
     };
 
     return (
@@ -179,10 +194,13 @@ export default function Navigation({ title, logoSrc, navItems, pathname = '' }: 
                                 {/* Search Trigger (Desktop only, as mobile is in controls) */}
                                 <button
                                     onClick={() => setIsSearchActive(true)}
-                                    className="hidden md:block opacity-60 hover:opacity-100 dark:opacity-90 dark:hover:opacity-100 transition-opacity cursor-pointer text-primary-text dark:text-white shrink-0"
+                                    className="hidden md:inline-flex items-center gap-1.5 opacity-65 hover:opacity-100 dark:opacity-90 dark:hover:opacity-100 transition-opacity cursor-pointer text-primary-text dark:text-white shrink-0"
                                     aria-label="Open search"
                                 >
                                     <RiSearchLine className="w-4 h-4" />
+                                    <kbd className="hidden lg:inline-block font-mono text-[10px] tracking-normal px-1.5 py-0.5 rounded border border-black/15 dark:border-white/20 text-secondary-text dark:text-zinc-400 leading-none">
+                                        ⌘K
+                                    </kbd>
                                 </button>
                             </div>
                         ) : (
@@ -203,10 +221,23 @@ export default function Navigation({ title, logoSrc, navItems, pathname = '' }: 
                                         autoComplete="off"
                                         spellCheck="false"
                                     />
-                                    <div className="flex items-center gap-4 shrink-0 ml-4">
+                                    <div className="flex items-center gap-3 shrink-0 ml-3">
+                                        {searchQuery && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setDraftSearchQuery('');
+                                                    inputRef.current?.focus();
+                                                }}
+                                                className="text-[10px] font-mono uppercase tracking-widest opacity-60 hover:opacity-100 text-secondary-text dark:text-zinc-300 cursor-pointer"
+                                                aria-label="Clear search text"
+                                            >
+                                                CLR
+                                            </button>
+                                        )}
                                         <button
                                             type="submit"
-                                            className="opacity-50 hover:opacity-100 dark:opacity-75 dark:hover:opacity-100 transition-opacity cursor-pointer text-primary-text dark:text-white"
+                                            className="opacity-65 hover:opacity-100 dark:opacity-80 dark:hover:opacity-100 transition-opacity cursor-pointer text-primary-text dark:text-white"
                                             aria-label="Submit search"
                                         >
                                             <RiSearchLine className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
@@ -214,7 +245,7 @@ export default function Navigation({ title, logoSrc, navItems, pathname = '' }: 
                                         <button
                                             type="button"
                                             onClick={() => setIsSearchActive(false)}
-                                            className="hidden md:block opacity-50 hover:opacity-100 dark:opacity-75 dark:hover:opacity-100 transition-opacity cursor-pointer text-primary-text dark:text-white"
+                                            className="hidden md:block opacity-65 hover:opacity-100 dark:opacity-80 dark:hover:opacity-100 transition-opacity cursor-pointer text-primary-text dark:text-white"
                                             aria-label="Close search"
                                         >
                                             <RiCloseLine className="w-4 h-4 sm:w-4.5 sm:h-4.5" />

@@ -29,7 +29,25 @@ import TextReveal from '@/components/ui/TextReveal';
             </h1>
 
             <!-- Subtitle -->
-            <p class="text-xl md:text-2xl text-secondary-text font-light italic">The page you seek doesn't exist</p>
+            <p class="text-xl md:text-2xl text-secondary-text font-light italic mb-10">
+                The page you seek doesn't exist
+            </p>
+
+            <!-- Recovery Actions -->
+            <div class="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+                <a
+                    href="/"
+                    class="inline-flex items-center px-5 py-2.5 rounded-full text-xs sm:text-sm font-mono uppercase tracking-widest bg-primary-text text-canvas dark:bg-primary-text-dark dark:text-canvas-dark hover:opacity-85 transition-opacity"
+                >
+                    Back Home
+                </a>
+                <a
+                    href="/search"
+                    class="inline-flex items-center px-5 py-2.5 rounded-full text-xs sm:text-sm font-mono uppercase tracking-widest border border-black/15 dark:border-white/20 text-primary-text dark:text-primary-text-dark hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                >
+                    Search Archive
+                </a>
+            </div>
         </MotionWrapper>
     </section>
 </Layout>

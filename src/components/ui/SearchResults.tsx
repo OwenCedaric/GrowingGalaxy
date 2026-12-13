@@ -1,9 +1,9 @@
-import { useState, useEffect, useSyncExternalStore } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import SpotlightCard from '@/components/ui/SpotlightCard';
 import ScrollFloat from '@/components/ui/ScrollFloat';
 import FadeContent from '@/components/ui/FadeContent';
-import { RiFileSearchLine, RiSparkling2Line } from '@remixicon/react';
+import { RiCloseLine, RiFileSearchLine, RiSearchLine, RiSparkling2Line } from '@remixicon/react';
 
 interface PagefindModule {
     search(query: string): Promise<{ results: { data(): Promise<PagefindResult> }[] }>;
@@ -15,19 +15,41 @@ declare global {
     }
 }
 
-const subscribeSearchQuery = (onStoreChange: () => void) => {
+const SEARCH_URL_EVENT = 'search-url-change';
+
+const subscribeSearchUrl = (onStoreChange: () => void) => {
     document.addEventListener('astro:page-load', onStoreChange);
     window.addEventListener('popstate', onStoreChange);
+    window.addEventListener(SEARCH_URL_EVENT, onStoreChange);
     return () => {
         document.removeEventListener('astro:page-load', onStoreChange);
         window.removeEventListener('popstate', onStoreChange);
+        window.removeEventListener(SEARCH_URL_EVENT, onStoreChange);
     };
 };
 
-const getSearchQuerySnapshot = () => new URLSearchParams(window.location.search).get('q') || '';
-const getSearchQueryServerSnapshot = () => '';
+const getSearchUrlSnapshot = () => window.location.search;
+const getSearchUrlServerSnapshot = () => '';
 
 type SearchTab = 'keyword' | 'ai';
+
+export interface SearchRecentEntry {
+    title: string;
+    url: string;
+    date: string;
+}
+
+interface SearchResultsProps {
+    suggestedTags?: string[];
+    recentPosts?: SearchRecentEntry[];
+}
+
+export function parseSearchParams(search: string): { query: string; mode: SearchTab } {
+    const params = new URLSearchParams(search);
+    const query = params.get('q') || '';
+    const mode: SearchTab = params.get('mode') === 'ai' ? 'ai' : 'keyword';
+    return { query, mode };
+}
 
 const SEARCH_TABS: readonly { id: SearchTab; label: string; icon: typeof RiFileSearchLine }[] = [
     { id: 'keyword', label: 'Keyword', icon: RiFileSearchLine },
@@ -78,10 +100,40 @@ export function splitHighlightParts(text: string, q: string): { text: string; ma
         }));
 }
 
-export default function SearchResults() {
-    const query = useSyncExternalStore(subscribeSearchQuery, getSearchQuerySnapshot, getSearchQueryServerSnapshot);
+export default function SearchResults({ suggestedTags = [], recentPosts = [] }: SearchResultsProps) {
+    const searchString = useSyncExternalStore(subscribeSearchUrl, getSearchUrlSnapshot, getSearchUrlServerSnapshot);
+    const { query, mode: activeTab } = parseSearchParams(searchString);
     const trimmedQuery = query.trim();
-    const [activeTab, setActiveTab] = useState<SearchTab>('keyword');
+    const [draftInput, setDraftInput] = useState<string | null>(null);
+    const displayInput = draftInput ?? query;
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    const updateUrlParams = (nextQuery: string, nextMode: SearchTab) => {
+        if (typeof window === 'undefined') return;
+        const url = new URL(window.location.href);
+        const cleanQuery = nextQuery.trim();
+        if (cleanQuery) url.searchParams.set('q', cleanQuery);
+        else url.searchParams.delete('q');
+        if (nextMode === 'ai') url.searchParams.set('mode', 'ai');
+        else url.searchParams.delete('mode');
+        window.history.replaceState({}, '', url);
+        window.dispatchEvent(new CustomEvent(SEARCH_URL_EVENT));
+    };
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        setDraftInput(null);
+        updateUrlParams(displayInput, activeTab);
+    };
+
+    const handleTagClick = (tag: string) => {
+        setDraftInput(null);
+        updateUrlParams(tag, activeTab);
+    };
+
+    const handleModeSwitch = (tab: SearchTab) => {
+        updateUrlParams(displayInput, tab);
+    };
 
     const [keywordState, setKeywordState] = useState<{
         query: string;
@@ -167,11 +219,53 @@ export default function SearchResults() {
 
     return (
         <div className="w-full">
-            <header className="mb-12 md:mb-20">
-                <div className="flex items-center justify-between gap-4 mb-12">
+            <header className="mb-12 md:mb-16 space-y-8">
+                {/* Direct Search Bar */}
+                <form
+                    onSubmit={handleSubmit}
+                    className="flex items-center gap-3 pb-3 border-b border-black/15 dark:border-white/20 focus-within:border-black/60 dark:focus-within:border-white/70 transition-colors"
+                >
+                    <RiSearchLine className="w-4 h-4 text-secondary-text dark:text-zinc-400 shrink-0" />
+                    <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={displayInput}
+                        onChange={(e) => setDraftInput(e.target.value)}
+                        placeholder="Search essays, traces, notes..."
+                        aria-label="Search archive"
+                        className="flex-1 bg-transparent border-none outline-none font-sans text-lg sm:text-xl text-primary-text dark:text-white placeholder:text-secondary-text/60 dark:placeholder:text-zinc-500 min-w-0"
+                        autoComplete="off"
+                    />
+                    {displayInput && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setDraftInput('');
+                                updateUrlParams('', activeTab);
+                                searchInputRef.current?.focus();
+                            }}
+                            aria-label="Clear search query"
+                            className="p-1 rounded-full text-secondary-text hover:text-primary-text dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
+                        >
+                            <RiCloseLine className="w-4 h-4" />
+                        </button>
+                    )}
+                    <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-full text-[11px] font-mono uppercase tracking-widest bg-primary-text text-canvas dark:bg-primary-text-dark dark:text-canvas-dark hover:opacity-85 transition-opacity cursor-pointer shrink-0"
+                    >
+                        Query
+                    </button>
+                </form>
+
+                <div className="flex items-center justify-between gap-4">
                     <FadeContent delay={100} duration={600}>
-                        <p className="text-secondary-text font-mono text-[10px] md:text-sm tracking-widest uppercase opacity-60 dark:opacity-80 whitespace-nowrap">
-                            {isLoading ? 'Querying...' : `${currentResults.length} matches`}
+                        <p className="text-secondary-text dark:text-zinc-400 font-mono text-[10px] md:text-sm tracking-widest uppercase whitespace-nowrap">
+                            {trimmedQuery
+                                ? isLoading
+                                    ? 'Querying...'
+                                    : `${currentResults.length} matches`
+                                : 'Archive Ready'}
                         </p>
                     </FadeContent>
 
@@ -180,11 +274,12 @@ export default function SearchResults() {
                         {SEARCH_TABS.map((tab) => (
                             <button
                                 key={tab.id}
-                                onClick={() => setActiveTab(tab.id)}
+                                type="button"
+                                onClick={() => handleModeSwitch(tab.id)}
                                 className={`relative flex items-center gap-2 px-3 md:px-4 py-2 text-xs font-mono uppercase tracking-widest transition-all cursor-pointer ${
                                     activeTab === tab.id
-                                        ? 'text-primary-text'
-                                        : 'text-secondary-text opacity-50 hover:opacity-100 dark:opacity-60 dark:hover:opacity-100'
+                                        ? 'text-primary-text dark:text-white'
+                                        : 'text-secondary-text dark:text-zinc-400 hover:text-primary-text dark:hover:text-white'
                                 }`}
                             >
                                 {activeTab === tab.id && (
@@ -248,7 +343,7 @@ export default function SearchResults() {
                                                               />
                                                           </h2>
                                                       </a>
-                                                      <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] opacity-50 dark:opacity-70 text-secondary-text">
+                                                      <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] text-secondary-text dark:text-zinc-400">
                                                           <span>{getCategoryFromUrl(r.url)}</span>
                                                       </div>
                                                   </div>
@@ -277,7 +372,7 @@ export default function SearchResults() {
                                                           <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-primary-text dark:text-white group-hover/link:text-black dark:group-hover/link:text-white transition-colors leading-tight">
                                                               <ScrollFloat
                                                                   text="Fragment from Content"
-                                                                  className="text-xl md:text-2xl font-serif italic mb-2 block opacity-40 dark:opacity-60"
+                                                                  className="text-xl md:text-2xl font-serif italic mb-2 block text-secondary-text dark:text-zinc-400"
                                                                   stagger={0.03}
                                                               />
                                                               <span>
@@ -287,11 +382,11 @@ export default function SearchResults() {
                                                           </h2>
                                                       </a>
                                                       <div className="flex items-center gap-4">
-                                                          <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] opacity-50 dark:opacity-70">
+                                                          <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-secondary-text dark:text-zinc-300">
                                                               <RiSparkling2Line className="w-3 h-3 text-accent dark:text-white" />
                                                               <span>{r.metadata.namespace}</span>
                                                           </div>
-                                                          <div className="text-[10px] font-mono opacity-30 dark:opacity-40 tracking-widest uppercase">
+                                                          <div className="text-[10px] font-mono text-secondary-text dark:text-zinc-400 tracking-widest uppercase">
                                                               Similarity: {(r.score * 100).toFixed(1)}%
                                                           </div>
                                                       </div>
@@ -316,17 +411,70 @@ export default function SearchResults() {
                             key="empty"
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
-                            className="py-32 flex flex-col justify-center max-w-2xl"
+                            className="py-24 flex flex-col justify-center max-w-2xl"
                         >
-                            <p className="text-primary-text font-serif text-3xl md:text-4xl italic mb-6 opacity-80 dark:opacity-90">
+                            <p className="text-primary-text font-serif text-3xl md:text-4xl italic mb-6">
                                 The archive returns nothing.
                             </p>
-                            <p className="text-sm md:text-base font-sans font-light text-secondary-text leading-relaxed opacity-70 dark:opacity-80">
+                            <p className="text-sm md:text-base font-sans font-light text-secondary-text dark:text-zinc-300 leading-relaxed">
                                 No fragments or articles match your inquiry. Try switching to{' '}
                                 {activeTab === 'keyword' ? 'AI Intel' : 'Keyword'} search for a different perspective.
                             </p>
                         </motion.div>
-                    ) : null}
+                    ) : (
+                        <motion.div
+                            key="idle"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            className="py-8 md:py-12 space-y-12"
+                        >
+                            {suggestedTags.length > 0 && (
+                                <section className="space-y-4">
+                                    <h2 className="text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400">
+                                        Popular Topics
+                                    </h2>
+                                    <div className="flex flex-wrap gap-2.5">
+                                        {suggestedTags.map((tag) => (
+                                            <button
+                                                key={tag}
+                                                type="button"
+                                                onClick={() => handleTagClick(tag)}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-mono bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-primary-text dark:text-zinc-200 border border-black/[0.06] dark:border-white/10 transition-colors cursor-pointer"
+                                            >
+                                                <span className="text-secondary-text dark:text-zinc-400">#</span>
+                                                <span>{tag}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </section>
+                            )}
+
+                            {recentPosts.length > 0 && (
+                                <section className="space-y-4">
+                                    <h2 className="text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400">
+                                        Recent Writing
+                                    </h2>
+                                    <ul className="divide-y divide-black/5 dark:divide-white/10 border-t border-b border-black/5 dark:border-white/10">
+                                        {recentPosts.map((post) => (
+                                            <li key={post.url}>
+                                                <a
+                                                    href={post.url}
+                                                    className="flex items-baseline justify-between gap-4 py-3.5 group hover:bg-black/[0.02] dark:hover:bg-white/[0.02] px-2 -mx-2 rounded-lg transition-colors"
+                                                >
+                                                    <span className="text-sm sm:text-base font-medium text-primary-text dark:text-zinc-100 group-hover:underline">
+                                                        {post.title}
+                                                    </span>
+                                                    <span className="text-xs font-mono text-secondary-text dark:text-zinc-400 shrink-0 tabular-nums">
+                                                        {post.date}
+                                                    </span>
+                                                </a>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </section>
+                            )}
+                        </motion.div>
+                    )}
                 </AnimatePresence>
             </div>
         </div>

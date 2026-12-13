@@ -24,16 +24,22 @@ export default function ScrollFloat({
     const containerRef = useRef<HTMLHeadingElement>(null);
     const tokens = useMemo(() => {
         const elements: string[] = [];
-        let currentWord = "";
+        let currentWord = '';
         const isCJK = (char: string) => /[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7a3]/.test(char);
 
         for (let i = 0; i < text.length; i++) {
             const char = text[i];
-            if (char === " ") {
-                if (currentWord) { elements.push(currentWord); currentWord = ""; }
-                elements.push(" ");
+            if (char === ' ') {
+                if (currentWord) {
+                    elements.push(currentWord);
+                    currentWord = '';
+                }
+                elements.push(' ');
             } else if (isCJK(char)) {
-                if (currentWord) { elements.push(currentWord); currentWord = ""; }
+                if (currentWord) {
+                    elements.push(currentWord);
+                    currentWord = '';
+                }
                 elements.push(char);
             } else {
                 currentWord += char;
@@ -50,34 +56,46 @@ export default function ScrollFloat({
         const charEls = el.querySelectorAll('.scroll-float-char');
         if (!charEls.length) return;
 
-        gsap.fromTo(
-            charEls,
-            {
-                opacity: 0.1,
-                y: 20,
-                scale: 0.95,
-                filter: 'blur(4px)',
-            },
-            {
+        const mm = gsap.matchMedia();
+
+        mm.add('(prefers-reduced-motion: reduce)', () => {
+            gsap.set(charEls, {
                 opacity: 1,
                 y: 0,
                 scale: 1,
-                filter: 'blur(0px)',
-                stagger,
-                ease: 'power3.out',
-                scrollTrigger: {
-                    trigger: el,
-                    start: scrollStart,
-                    end: scrollEnd,
-                    scrub: true,
+                filter: 'none',
+                clearProps: 'willChange',
+            });
+        });
+
+        mm.add('(prefers-reduced-motion: no-preference)', () => {
+            gsap.fromTo(
+                charEls,
+                {
+                    opacity: 0.1,
+                    y: 20,
+                    scale: 0.95,
+                    filter: 'blur(4px)',
                 },
-            }
-        );
+                {
+                    opacity: 1,
+                    y: 0,
+                    scale: 1,
+                    filter: 'blur(0px)',
+                    stagger,
+                    ease: 'power3.out',
+                    scrollTrigger: {
+                        trigger: el,
+                        start: scrollStart,
+                        end: scrollEnd,
+                        scrub: true,
+                    },
+                },
+            );
+        });
 
         return () => {
-            ScrollTrigger.getAll().forEach((st) => {
-                if (st.trigger === el) st.kill();
-            });
+            mm.revert();
         };
     }, [tokens, scrollStart, scrollEnd, stagger]);
 

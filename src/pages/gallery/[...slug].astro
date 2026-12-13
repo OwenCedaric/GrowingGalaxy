@@ -85,15 +85,23 @@ const imageSchemas = photo.images.map((image, index) => ({
         </IslandErrorBoundary>
 
         <!-- Understated Colophon -->
-        <footer class="mt-28 sm:mt-40 pt-10 border-t border-black/5 dark:border-white/5 flex items-center justify-between text-xs text-secondary-text/50 font-mono">
-            <a href="/gallery" class="inline-flex items-center gap-1.5 hover:text-primary-text transition-colors">
+        <footer class="mt-28 sm:mt-40 pt-10 border-t border-black/5 dark:border-white/5 flex items-center justify-between text-xs text-secondary-text dark:text-zinc-400 font-mono">
+            <a
+                href="/gallery"
+                class="inline-flex items-center gap-1.5 hover:text-primary-text dark:hover:text-white transition-colors"
+            >
                 <RiArrowLeftLine className="w-3.5 h-3.5" />
                 <span>Back to Gallery</span>
             </a>
             {photo.tag && photo.tag.length > 0 && (
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-3">
                     {photo.tag.map((tag: string) => (
-                        <span class="opacity-70">#{tag}</span>
+                        <a
+                            href={`/search?q=${encodeURIComponent(tag)}`}
+                            class="hover:text-primary-text dark:hover:text-white hover:underline transition-colors"
+                        >
+                            #{tag}
+                        </a>
                     ))}
                 </div>
             )}

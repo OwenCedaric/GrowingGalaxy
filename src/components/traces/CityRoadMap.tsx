@@ -11,7 +11,8 @@ interface CityRoadMapProps {
 export default function CityRoadMap({ siteName, coordinates = '', className = '' }: CityRoadMapProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
-    const requestKey = `${siteName ?? ''}|${coordinates}`;
+    const [retryNonce, setRetryNonce] = useState(0);
+    const requestKey = `${siteName ?? ''}|${coordinates}|${retryNonce}`;
     const [loadState, setLoadState] = useState<{
         key: string;
         network: RoadNetwork | null;
@@ -103,11 +104,22 @@ export default function CityRoadMap({ siteName, coordinates = '', className = ''
 
             {/* Coordinate Docket Label */}
             {coordinates && (
-                <div className="absolute bottom-3 left-3 text-[9px] font-mono uppercase tracking-widest text-black/60 dark:text-zinc-400 pointer-events-none leading-none select-none">
-                    <span className="opacity-50">SYS_LOC //</span> {siteName ? `${siteName.toUpperCase()} — ` : ''}
-                    {coordinates}
+                <div className="absolute bottom-3 left-3 text-[9px] font-mono uppercase tracking-widest text-black/65 dark:text-zinc-400 pointer-events-none leading-none select-none flex items-center gap-2">
+                    <span>
+                        <span className="opacity-65">SYS_LOC //</span> {siteName ? `${siteName.toUpperCase()} — ` : ''}
+                        {coordinates}
+                    </span>
                     {!isDrawn && !failed && (
-                        <span className="ml-2 animate-pulse text-[8px] opacity-70">[SYNCING_ROADS...]</span>
+                        <span className="animate-pulse text-[8px] opacity-80">[SYNCING_ROADS...]</span>
+                    )}
+                    {failed && siteName && (
+                        <button
+                            type="button"
+                            onClick={() => setRetryNonce((n) => n + 1)}
+                            className="pointer-events-auto cursor-pointer text-[8px] underline underline-offset-2 opacity-80 hover:opacity-100"
+                        >
+                            [ROADMAP_OFFLINE · RETRY]
+                        </button>
                     )}
                 </div>
             )}

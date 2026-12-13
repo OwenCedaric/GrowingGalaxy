@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { RiArrowRightUpLine, RiCloseLine, RiArrowLeftSLine, RiArrowRightSLine } from '@remixicon/react';
+import { RiArrowRightUpLine, RiArrowLeftSLine, RiArrowRightSLine } from '@remixicon/react';
 import CityRoadMap from './CityRoadMap';
+import Lightbox from '@/components/ui/Lightbox';
+import { toViewTransitionIdent } from '@/utils/view-transition';
 
 export interface TraceDestination {
     id: string;
@@ -56,8 +58,9 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
     const [activeDestId, setActiveDestId] = useState<string>(() => data[0]?.destinations[0]?.id || '');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [modalPage, setModalPage] = useState(0);
-    const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+    const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
     const hasHydratedUrlRef = useRef(false);
+    const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
     // Sync initial URL parameters after mount to avoid SSR hydration mismatch
     useEffect(() => {
@@ -71,15 +74,26 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
 
     const selectYear = (year: number) => {
         setActiveYear(year);
+        setLightboxIndex(null);
         const yearData = data.find((y) => y.year === year);
         if (yearData && yearData.destinations.length > 0 && !yearData.destinations.some((d) => d.id === activeDestId)) {
             setActiveDestId(yearData.destinations[0].id);
         }
     };
 
+    const selectDest = (destId: string) => {
+        setActiveDestId(destId);
+        setLightboxIndex(null);
+    };
+
     const activeYearData = data.find((y) => y.year === activeYear);
     const activeDest =
         activeYearData?.destinations.find((d) => d.id === activeDestId) || activeYearData?.destinations[0];
+    const lightboxItems =
+        activeDest?.photos.map((url, idx) => ({
+            url,
+            alt: `${activeDest.name} — ${idx + 1}`,
+        })) ?? [];
 
     // Sync state to URL without reloading after initial hydration
     useEffect(() => {
@@ -189,32 +203,88 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                 {/* Right Area: X-Axis + Main Content */}
                 <div className="flex-1 min-w-0 flex flex-col w-full relative z-10">
                     {/* X-Axis: Destinations (Horizontal scroll tabs, protected against background noise) */}
-                    <div className="w-full shrink-0 mb-5 overflow-x-auto hide-scrollbar z-20 pb-2 relative">
-                        <div className="flex items-baseline gap-6 md:gap-8 min-w-max">
-                            {activeYearData?.destinations.map((dest) => {
-                                const isActive = activeDestId === dest.id;
-                                return (
-                                    <button
-                                        key={`dest-${dest.id}`}
-                                        onClick={() => setActiveDestId(dest.id)}
-                                        className={`cursor-pointer uppercase tracking-widest font-mono text-xs sm:text-[13px] transition-all duration-200 relative pb-1.5 flex flex-col items-center ${
-                                            isActive
-                                                ? 'text-primary-text font-semibold dark:text-white dark:[text-shadow:_0_1px_8px_rgba(0,0,0,0.9),_0_0_12px_#0a0a0a]'
-                                                : 'text-secondary-text/65 dark:text-zinc-400 hover:text-primary-text dark:hover:text-white dark:[text-shadow:_0_1px_6px_rgba(0,0,0,0.9)]'
-                                        }`}
-                                    >
-                                        <span>{dest.name}</span>
-                                        {isActive && (
-                                            <motion.div
-                                                layoutId="activeDestUnderline"
-                                                className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-primary-text dark:bg-white rounded-full shadow-sm"
-                                                transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                                            />
-                                        )}
-                                    </button>
-                                );
-                            })}
+                    <div className="relative w-full shrink-0 mb-5 z-20">
+                        <div
+                            role="tablist"
+                            aria-label="Trace Destinations"
+                            className="w-full overflow-x-auto hide-scrollbar pb-2 pr-8"
+                        >
+                            <div className="flex items-baseline gap-6 md:gap-8 min-w-max">
+                                {activeYearData?.destinations.map((dest, destIndex) => {
+                                    const isActive = activeDestId === dest.id;
+                                    const destinations = activeYearData.destinations;
+                                    return (
+                                        <button
+                                            key={`dest-${dest.id}`}
+                                            ref={(node) => {
+                                                if (node) tabRefs.current.set(dest.id, node);
+                                                else tabRefs.current.delete(dest.id);
+                                            }}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={isActive}
+                                            tabIndex={isActive ? 0 : -1}
+                                            onClick={() => selectDest(dest.id)}
+                                            onKeyDown={(e) => {
+                                                if (destinations.length <= 1) return;
+                                                let nextIdx: number | null = null;
+                                                if (e.key === 'ArrowRight')
+                                                    nextIdx = (destIndex + 1) % destinations.length;
+                                                else if (e.key === 'ArrowLeft')
+                                                    nextIdx =
+                                                        (destIndex - 1 + destinations.length) % destinations.length;
+                                                else if (e.key === 'Home') nextIdx = 0;
+                                                else if (e.key === 'End') nextIdx = destinations.length - 1;
+                                                if (nextIdx === null) return;
+                                                e.preventDefault();
+                                                const target = destinations[nextIdx];
+                                                if (target) {
+                                                    selectDest(target.id);
+                                                    const btn = tabRefs.current.get(target.id);
+                                                    btn?.focus();
+                                                    btn?.scrollIntoView({
+                                                        behavior: 'smooth',
+                                                        inline: 'center',
+                                                        block: 'nearest',
+                                                    });
+                                                }
+                                            }}
+                                            className={`cursor-pointer uppercase tracking-widest font-mono text-xs sm:text-[13px] transition-all duration-200 relative pb-1.5 flex flex-col items-center ${
+                                                isActive
+                                                    ? 'text-primary-text font-semibold dark:text-white dark:[text-shadow:_0_1px_8px_rgba(0,0,0,0.9),_0_0_12px_#0a0a0a]'
+                                                    : 'text-secondary-text/80 dark:text-zinc-400 hover:text-primary-text dark:hover:text-white dark:[text-shadow:_0_1px_6px_rgba(0,0,0,0.9)]'
+                                            }`}
+                                        >
+                                            <span
+                                                style={
+                                                    isActive
+                                                        ? {
+                                                              viewTransitionName: toViewTransitionIdent(
+                                                                  'trace-title',
+                                                                  dest.id,
+                                                              ),
+                                                          }
+                                                        : undefined
+                                                }
+                                            >
+                                                {dest.name}
+                                            </span>
+                                            {isActive && (
+                                                <motion.div
+                                                    layoutId="activeDestUnderline"
+                                                    className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-primary-text dark:bg-white rounded-full shadow-sm"
+                                                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                                                />
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         </div>
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-0 top-0 bottom-2 w-8 bg-gradient-to-l from-canvas dark:from-canvas-dark to-transparent"
+                        />
                     </div>
 
                     {/* Main Content Area: In-place smooth transition */}
@@ -265,31 +335,36 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                                     {activeDest.photos && activeDest.photos.length > 0 && (
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
                                             {activeDest.photos.map((photo, idx) => (
-                                                <div
+                                                <button
                                                     key={`photo-${idx}`}
-                                                    className="w-full h-[160px] md:h-[200px] lg:h-[155px] rounded-xl overflow-hidden cursor-pointer group relative"
-                                                    onClick={() => setLightboxPhoto(photo)}
+                                                    type="button"
+                                                    onClick={() => setLightboxIndex(idx)}
+                                                    aria-label={`Open photo ${idx + 1} of ${activeDest.name}`}
+                                                    className="w-full h-[160px] md:h-[200px] lg:h-[155px] rounded-xl overflow-hidden cursor-zoom-in group relative text-left"
                                                     style={
                                                         idx === 0
                                                             ? {
-                                                                  viewTransitionName: `trace-img-container-${activeDest.id}`,
+                                                                  viewTransitionName: toViewTransitionIdent(
+                                                                      'trace-img-container',
+                                                                      activeDest.id,
+                                                                  ),
                                                               }
                                                             : undefined
                                                     }
                                                 >
                                                     <img
                                                         src={photo}
-                                                        alt={`${activeDest.name} - ${idx}`}
+                                                        alt={`${activeDest.name} - ${idx + 1}`}
                                                         loading="lazy"
                                                         decoding="async"
                                                         className={`w-full h-full object-cover transition-all duration-500 group-hover:scale-105 ${
                                                             idx === 0
-                                                                ? 'opacity-90 group-hover:opacity-100 dark:opacity-75 dark:group-hover:opacity-100'
-                                                                : 'opacity-75 group-hover:opacity-100 dark:opacity-60 dark:group-hover:opacity-100'
+                                                                ? 'opacity-95 group-hover:opacity-100 dark:opacity-85 dark:group-hover:opacity-100'
+                                                                : 'opacity-85 group-hover:opacity-100 dark:opacity-75 dark:group-hover:opacity-100'
                                                         }`}
                                                     />
                                                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/5 dark:group-hover:bg-white/5 transition-colors duration-300 rounded-xl" />
-                                                </div>
+                                                </button>
                                             ))}
                                         </div>
                                     )}
@@ -349,7 +424,7 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                                 >
                                     {/* Label */}
                                     <p
-                                        className="text-[9px] font-mono uppercase tracking-widest opacity-40 mb-6"
+                                        className="text-[10px] font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400 mb-6"
                                         onClick={(e) => e.stopPropagation()}
                                     >
                                         Select Year
@@ -357,7 +432,7 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
 
                                     {/* 3x3 Grid */}
                                     <div
-                                        className="grid grid-cols-3 w-full max-w-[300px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/5 dark:border-white/10 rounded-3xl p-2 shadow-2xl"
+                                        className="grid grid-cols-3 w-full max-w-[300px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 rounded-3xl p-2 shadow-2xl"
                                         onClick={(e) => e.stopPropagation()}
                                     >
                                         {currentModalYears.map((yearItem) => (
@@ -371,7 +446,7 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                                                 className={`aspect-square flex items-center justify-center rounded-2xl font-mono text-xl transition-all duration-200 relative ${
                                                     activeYear === yearItem.year
                                                         ? 'text-black dark:text-white font-bold bg-black/5 dark:bg-white/8'
-                                                        : 'text-black/50 dark:text-white/50 active:bg-black/5 dark:active:bg-white/5'
+                                                        : 'text-secondary-text dark:text-zinc-300 active:bg-black/5 dark:active:bg-white/5'
                                                 }`}
                                             >
                                                 {yearItem.year}
@@ -389,18 +464,18 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                                     {/* Pagination Controls */}
                                     {totalPages > 1 && (
                                         <div
-                                            className="flex items-center gap-8 mt-10 font-mono text-xs tracking-widest opacity-60"
+                                            className="flex items-center gap-8 mt-10 font-mono text-xs tracking-widest text-secondary-text dark:text-zinc-300"
                                             onClick={(e) => e.stopPropagation()}
                                         >
                                             <button
                                                 onClick={() => setModalPage((p) => Math.max(0, p - 1))}
                                                 disabled={modalPage === 0}
-                                                className="p-2 transition-all disabled:opacity-20 flex items-center gap-1 active:scale-90"
+                                                className="p-2 transition-all disabled:opacity-30 flex items-center gap-1 active:scale-90"
                                             >
                                                 <RiArrowLeftSLine className="w-4 h-4" /> PREV
                                             </button>
 
-                                            <span className="opacity-60 tabular-nums">
+                                            <span className="tabular-nums">
                                                 {String(modalPage + 1).padStart(2, '0')} /{' '}
                                                 {String(totalPages).padStart(2, '0')}
                                             </span>
@@ -420,40 +495,15 @@ export default function TracesExplorer({ data }: TracesExplorerProps) {
                         document.body,
                     )}
 
-                {/* Lightbox Overlay */}
-                {typeof window !== 'undefined' &&
-                    createPortal(
-                        <AnimatePresence>
-                            {lightboxPhoto && (
-                                <motion.div
-                                    initial={{ opacity: 0 }}
-                                    animate={{ opacity: 1 }}
-                                    exit={{ opacity: 0 }}
-                                    transition={{ duration: 0.2 }}
-                                    className="fixed inset-0 z-[100] flex items-center justify-center bg-white/92 dark:bg-black/92 backdrop-blur-2xl p-4 md:p-12 cursor-zoom-out"
-                                    onClick={() => setLightboxPhoto(null)}
-                                >
-                                    <button
-                                        className="absolute top-5 right-5 p-2.5 rounded-full bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 transition-colors z-[101] border border-black/5 dark:border-white/5"
-                                        aria-label="Close lightbox"
-                                    >
-                                        <RiCloseLine className="w-5 h-5 text-black dark:text-white" />
-                                    </button>
-                                    <motion.img
-                                        initial={{ scale: 0.92, opacity: 0 }}
-                                        animate={{ scale: 1, opacity: 1 }}
-                                        exit={{ scale: 0.92, opacity: 0 }}
-                                        transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                                        src={lightboxPhoto}
-                                        alt="Zoomed trace"
-                                        className="max-w-full max-h-full object-contain rounded-2xl shadow-2xl ring-1 ring-black/5 dark:ring-white/5"
-                                        onClick={(e) => e.stopPropagation()}
-                                    />
-                                </motion.div>
-                            )}
-                        </AnimatePresence>,
-                        document.body,
-                    )}
+                {/* Shared Accessible Lightbox Overlay */}
+                <Lightbox
+                    isOpen={lightboxIndex !== null}
+                    items={lightboxItems}
+                    currentIndex={lightboxIndex ?? 0}
+                    fallbackTitle={activeDest?.name || 'Trace photo'}
+                    onClose={() => setLightboxIndex(null)}
+                    onIndexChange={setLightboxIndex}
+                />
 
                 <style>{`
                 .hide-scrollbar::-webkit-scrollbar {

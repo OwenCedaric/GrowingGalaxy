@@ -2,67 +2,95 @@
 interface Props {
     headings: { depth: number; slug: string; text: string }[];
     markdownUrl?: string;
+    variant?: 'sidebar' | 'mobile';
 }
 
-const { headings, markdownUrl } = Astro.props;
+const { headings, markdownUrl, variant = 'sidebar' } = Astro.props;
 
 // Filter to only include H2 headings as requested
 const filteredHeadings = headings.filter((h) => h.depth === 2);
 
-import { RiArrowUpLine, RiSketching } from '@remixicon/react';
+import { RiArrowDownSLine, RiArrowUpLine, RiListUnordered, RiSketching } from '@remixicon/react';
 ---
 
-<nav class="toc-container" aria-label="Table of Contents">
-    <div class="toc-sticky-wrapper">
-        {markdownUrl && (
-            <div
-                class={`flex-shrink-0 ${filteredHeadings.length > 0 ? 'pb-4 mb-5 border-b border-black/5 dark:border-white/10' : ''}`}
-            >
-                <a
-                    href={markdownUrl}
-                    class="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-secondary-text dark:text-secondary-text-dark opacity-60 hover:opacity-100 hover:text-accent transition-all"
-                    title="View clean Markdown source"
-                >
-                    <RiSketching className="w-3.5 h-3.5 flex-shrink-0" />
-                    <span>View as Markdown</span>
-                </a>
-            </div>
-        )}
-
-        {filteredHeadings.length > 0 && (
-            <>
-                <div class="toc-header">
-                    <span class="toc-line"></span>
-                    <span class="toc-title">Contents</span>
-                </div>
-                <ul class="toc-list mb-6">
-                    {filteredHeadings.map((heading) => (
-                        <li>
-                            <a href={`#${heading.slug}`} class="toc-link">
-                                <span class="link-text">{heading.text}</span>
-                            </a>
-                        </li>
-                    ))}
-                </ul>
-            </>
-        )}
-
-        {/* Back to Top button - only visible when scrolled */}
-        <div
-            class={`back-to-top-wrapper flex-shrink-0 ${filteredHeadings.length > 0 ? 'pt-5 border-t border-black/5 dark:border-white/10' : markdownUrl ? 'pt-3.5' : 'pt-6'}`}
-        >
-            <button
-                id="back-to-top-btn"
-                class="group inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest hover:text-accent transition-colors text-left w-full cursor-pointer"
-            >
-                <span class="transition-transform duration-300 group-hover:-translate-y-0.5">
-                    <RiArrowUpLine className="w-3.5 h-3.5" />
+{variant === 'mobile' ? (
+    filteredHeadings.length > 0 && (
+        <details class="toc-mobile xl:hidden mb-8 rounded-xl border border-black/[0.08] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.025] px-4 py-3 group/toc">
+            <summary class="flex items-center justify-between cursor-pointer list-none select-none text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-300">
+                <span class="inline-flex items-center gap-2">
+                    <RiListUnordered className="w-3.5 h-3.5" />
+                    <span>Contents ({filteredHeadings.length})</span>
                 </span>
-                <span>Top</span>
-            </button>
+                <RiArrowDownSLine className="w-4 h-4 transition-transform duration-200 group-open/toc:rotate-180" />
+            </summary>
+            <ul class="mt-3 pt-3 border-t border-black/5 dark:border-white/10 space-y-2">
+                {filteredHeadings.map((heading) => (
+                    <li>
+                        <a
+                            href={`#${heading.slug}`}
+                            class="toc-mobile-link block py-0.5 text-sm text-secondary-text dark:text-zinc-300 hover:text-primary-text dark:hover:text-white transition-colors"
+                        >
+                            {heading.text}
+                        </a>
+                    </li>
+                ))}
+            </ul>
+        </details>
+    )
+) : (
+    <nav class="toc-container" aria-label="Table of Contents">
+        <div class="toc-sticky-wrapper">
+            {markdownUrl && (
+                <div
+                    class={`flex-shrink-0 ${filteredHeadings.length > 0 ? 'pb-4 mb-5 border-b border-black/5 dark:border-white/10' : ''}`}
+                >
+                    <a
+                        href={markdownUrl}
+                        class="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400 hover:text-primary-text dark:hover:text-white transition-colors"
+                        title="View clean Markdown source"
+                    >
+                        <RiSketching className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span>View as Markdown</span>
+                    </a>
+                </div>
+            )}
+
+            {filteredHeadings.length > 0 && (
+                <>
+                    <div class="toc-header">
+                        <span class="toc-line" />
+                        <span class="toc-title">Contents</span>
+                    </div>
+                    <ul class="toc-list mb-6">
+                        {filteredHeadings.map((heading) => (
+                            <li>
+                                <a href={`#${heading.slug}`} class="toc-link">
+                                    <span class="link-text">{heading.text}</span>
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            )}
+
+            {/* Back to Top button - only visible when scrolled */}
+            <div
+                class={`back-to-top-wrapper flex-shrink-0 ${filteredHeadings.length > 0 ? 'pt-5 border-t border-black/5 dark:border-white/10' : markdownUrl ? 'pt-3.5' : 'pt-6'}`}
+            >
+                <button
+                    id="back-to-top-btn"
+                    type="button"
+                    class="group inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-300 hover:text-primary-text dark:hover:text-white transition-colors text-left w-full cursor-pointer"
+                >
+                    <span class="transition-transform duration-300 group-hover:-translate-y-0.5">
+                        <RiArrowUpLine className="w-3.5 h-3.5" />
+                    </span>
+                    <span>Top</span>
+                </button>
+            </div>
         </div>
-    </div>
-</nav>
+    </nav>
+)}
 
 <script>
     function setupTOC() {
@@ -98,10 +126,21 @@ import { RiArrowUpLine, RiSketching } from '@remixicon/react';
         document.querySelectorAll('h2[id]').forEach((h2) => {
             observer.observe(h2);
         });
+
+        // Collapse mobile drawer when user selects a heading
+        document.querySelectorAll('.toc-mobile-link').forEach((link) => {
+            link.addEventListener('click', () => {
+                const details = link.closest('details');
+                if (details) details.open = false;
+            });
+        });
     }
 
-    // Run on initial load
+    // Run on initial load and view transitions
     setupTOC();
-    // Run on view transitions
-    document.addEventListener('astro:after-swap', setupTOC);
+    const tocScriptWin = window as unknown as { _tocObserverBound?: boolean };
+    if (!tocScriptWin._tocObserverBound) {
+        tocScriptWin._tocObserverBound = true;
+        document.addEventListener('astro:after-swap', setupTOC);
+    }
 </script>

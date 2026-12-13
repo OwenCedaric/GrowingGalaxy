@@ -92,7 +92,7 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
                         <SpotlightCard
                             id={entry.id}
                             client:visible
-                            className="scroll-mt-32 p-4 sm:p-5 relative group border border-transparent dark:border-white/[0.08] dark:hover:border-white/20 dark:bg-white/[0.015] dark:hover:bg-white/[0.035] transition-all duration-300"
+                            className="scroll-mt-32 p-4 sm:p-5 relative group border border-black/[0.06] hover:border-black/[0.14] bg-black/[0.015] hover:bg-black/[0.03] dark:border-white/[0.08] dark:hover:border-white/20 dark:bg-white/[0.015] dark:hover:bg-white/[0.035] transition-all duration-300"
                         >
                             {/* Stretched main link for the entire card */}
                             {(entry.data.url || entry.data.github) && (
@@ -164,7 +164,7 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
 
                 <!-- Pagination Navigation -->
                 {page.lastPage > 1 && (
-                    <div class="flex justify-between items-center mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-black/5 dark:border-white/5 opacity-60 dark:opacity-80">
+                    <div class="flex justify-between items-center mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-black/10 dark:border-white/10 text-secondary-text dark:text-zinc-300">
                         {page.url.prev ? (
                             <a
                                 href={page.url.prev}
