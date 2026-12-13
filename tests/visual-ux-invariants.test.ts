@@ -189,6 +189,20 @@ test('UX & Accessibility Contracts: reduced motion, global.css dark image exclus
     assert.ok(css.includes("img[data-img-surface='paper']:not(.traces-image-wrapper img)"));
     assert.ok(css.includes("img[data-img-surface='paper-fallback']:not(.traces-image-wrapper img)"));
 
+    const mdxImgSrc = fs.readFileSync(path.join(ROOT, 'src/components/blog/MDXImage.astro'), 'utf8');
+    assert.equal(mdxImgSrc.includes('shadow-2xl'), false, 'MDXImage should remain flat without heavy drop shadows');
+    assert.equal(mdxImgSrc.includes('glare-hover'), false, 'MDXImage should avoid glossy card hover overlays');
+    assert.equal(
+        mdxImgSrc.includes('bg-black/[0.03]'),
+        false,
+        'MDXImage must not tint transparent diagrams in light mode',
+    );
+    assert.equal(
+        mdxImgSrc.includes('crossOrigin'),
+        false,
+        'MDXImage should not trigger secondary cross-origin CORS probe requests',
+    );
+
     for (const rel of [
         'src/components/ui/FadeContent.tsx',
         'src/components/ui/ScrollFloat.tsx',

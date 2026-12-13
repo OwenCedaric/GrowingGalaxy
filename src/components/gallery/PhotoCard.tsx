@@ -9,7 +9,7 @@ export const PhotoCard: React.FC<{ photo: PhotoEntry }> = ({ photo }) => {
     return (
         <a
             href={`/gallery/${photo.slug}`}
-            className="group block relative overflow-hidden rounded-xl border border-black/[0.07] dark:border-white/10 bg-white/60 dark:bg-black/40 backdrop-blur-sm transition-all duration-300 hover:border-black/20 dark:hover:border-white/20 hover:-translate-y-1 hover:shadow-md dark:hover:shadow-black/40"
+            className="group block relative overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-transparent transition-all duration-300 hover:border-black/15 dark:hover:border-white/20"
         >
             {/* 16:10 Compact Cover Container */}
             <div

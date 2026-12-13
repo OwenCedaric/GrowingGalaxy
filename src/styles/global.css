@@ -167,39 +167,24 @@
             no-repeat center / contain;
     }
 
-    /* Dark-mode image surface treatment (Hybrid Canvas probe + explicit markers; exclude trace photos) */
+    /* Dark-mode image surface treatment (zero-frame neutral backing for transparent diagrams; exclude trace photos) */
     .prose img:not(.traces-image-wrapper img) {
         border-radius: 0.5rem;
     }
 
-    .prose img[data-img-ready='false'] {
-        opacity: 0;
-    }
-
-    .prose img[data-img-ready='true'] {
-        opacity: 1;
-        transition: opacity 0.35s ease;
-    }
-
-    /* Warm low-glare museum mat for transparent dark-ink diagrams in dark mode */
+    /* Warm low-glare neutral backing for transparent dark-ink diagrams in dark mode (zero padding/frame on auto/fallback) */
     .dark .prose img[data-img-surface='paper']:not(.traces-image-wrapper img),
+    .dark .prose img[data-img-surface='paper-fallback']:not(.traces-image-wrapper img),
     .dark .prose img[src$='.svg']:not([data-img-surface]):not(.traces-image-wrapper img) {
-        background-color: #e4e4e2;
-        padding: clamp(0.625rem, 2vw, 1rem);
-        object-fit: contain;
-        box-sizing: border-box;
-        border-radius: 0.75rem;
-        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+        background-color: #e2e2df;
+        border-radius: 0.5rem;
     }
 
-    /* Subtle safe matte backing when cross-origin CDN blocks Canvas pixel inspection */
-    .dark .prose img[data-img-surface='paper-fallback']:not(.traces-image-wrapper img) {
-        background-color: #e4e4e2;
-        padding: 0.375rem;
+    /* Optional breathing room applied only when author explicitly tags #paper */
+    .dark .prose img[data-img-surface='paper'][data-img-explicit='true']:not(.traces-image-wrapper img) {
+        padding: clamp(0.5rem, 1.5vw, 0.75rem);
         object-fit: contain;
         box-sizing: border-box;
-        border-radius: 0.75rem;
-        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
     }
 
     .prose pre {

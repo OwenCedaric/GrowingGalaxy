@@ -15,20 +15,16 @@ const src = typeof rest.src === 'string' ? rest.src : '';
 const initialSurface = surface !== 'auto' ? surface : shouldSkipPaperFallback(src) ? 'none' : undefined;
 ---
 
-<span class="mdx-image-frame my-12 mx-auto block w-fit rounded-xl md:rounded-2xl overflow-hidden shadow-2xl border border-black/5 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] group">
-    <span
-        class="glare-hover block"
-        style="--gh-width:100%;--gh-height:100%;--gh-br:inherit;--gh-angle:-45deg;--gh-duration:800ms;--gh-size:250%;--gh-rgba:rgba(255, 255, 255, 0.15)"
-    >
-        <img
-            {...rest}
-            alt={alt}
-            loading={loading ?? 'lazy'}
-            decoding={decoding ?? 'async'}
-            data-img-surface={initialSurface}
-            class="!m-0 max-w-full h-auto object-cover transition-transform duration-1000 group-hover:scale-[1.02]"
-        />
-    </span>
+<span class="mdx-image-frame my-12 mx-auto block w-fit rounded-xl overflow-hidden">
+    <img
+        {...rest}
+        alt={alt}
+        loading={loading ?? 'lazy'}
+        decoding={decoding ?? 'async'}
+        data-img-surface={initialSurface}
+        data-img-explicit={surface === 'paper' ? 'true' : undefined}
+        class="!m-0 max-w-full h-auto object-contain block"
+    />
 </span>
 
 <script>
@@ -117,20 +113,9 @@ const initialSurface = surface !== 'auto' ? surface : shouldSkipPaperFallback(sr
             return;
         }
 
-        // Cross-origin host: probe cleanly on an isolated anonymous image so failed CORS never breaks visible <img>
-        const probe = new Image();
-        probe.crossOrigin = 'anonymous';
-        probe.decoding = 'async';
-        probe.onload = () => {
-            if (!img.isConnected) return;
-            const detected = sampleImagePixels(probe);
-            img.dataset.imgSurface = detected ?? 'paper-fallback';
-        };
-        probe.onerror = () => {
-            if (!img.isConnected) return;
-            img.dataset.imgSurface = 'paper-fallback';
-        };
-        probe.src = src;
+        // Cross-origin hosts (e.g. external CDN): avoid secondary CORS probe requests/console errors;
+        // zero-padding background stays visually invisible on opaque images while keeping transparent diagrams legible.
+        img.dataset.imgSurface = 'paper-fallback';
     }
 
     function initProseImageSurfaces() {
