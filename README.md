@@ -208,6 +208,13 @@ claude mcp add growing-galaxy https://your-domain.com/mcp
 }
 ```
 
+## Crawler Access Control
+
+Site-wide crawler blocking is managed under `SITE_CONFIG.crawlers` in [`src/config.ts`](src/config.ts). Rules are organized into two groups (`groups.search` for traditional search/monitoring crawlers and `groups.ai` for AI crawlers/fetchers), plus an optional `blockedUserAgents` list for custom entries. By default, Baidu (`Baiduspider*`, `Baidu-YunGuanCe`, `Baidu-Transcoder`, `ERNIEBot`, `YiyanBot`) and Anthropic/Claude (`ClaudeBot`, `Claude-User`, `Claude-SearchBot`, `Claude-Agent`, `Claude-Web`, `claude-code`, `anthropic-ai`) crawlers are restricted:
+
+- **`/robots.txt`** emits `User-agent: *` rules (`Allow: /` or configured `disallowPaths`) followed by grouped multi-`User-agent` blocks sharing a single `Disallow: /` rule per group.
+- **Cloudflare Worker (`workers/index.ts`)** returns `403` across all site routes (HTML, `/raw/*`, `/llms.txt`, `/rss.xml`, `/sitemap.xml`, `/mcp*`, and static assets) when `blockAtEdge` is enabled, while optionally keeping `/robots.txt` readable (`allowRobotsTxt: true`).
+
 ## Full-Auto Deployment (GitHub Actions)
 
 Production-ready CI/CD pipeline is provided in `.github/workflows/deploy.yml`.

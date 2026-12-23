@@ -81,4 +81,47 @@ export const SITE_CONFIG = {
             mode: 'dynamic', // 'static' uses baseUrl as is, 'dynamic' appends '/blog/[slug]'
         },
     },
+    crawlers: {
+        enabled: true,
+        blockAtEdge: true,
+        allowRobotsTxt: true,
+        statusCode: 403,
+        // 全局 robots.txt 禁止爬取路径（作用于 User-agent: *，不影响正常浏览器；留空则 Allow: /）
+        disallowPaths: [] as string[],
+        groups: {
+            search: {
+                enabled: true,
+                userAgents: [
+                    'Baiduspider',
+                    'Baiduspider-render',
+                    'Baiduspider-image',
+                    'Baiduspider-video',
+                    'Baiduspider-news',
+                    'Baiduspider-favo',
+                    'Baiduspider-cpro',
+                    'Baiduspider-ads',
+                    'Baiduspider-mobile',
+                    'Baidu-YunGuanCe',
+                    'Baidu-Transcoder',
+                ],
+            },
+            ai: {
+                enabled: true,
+                userAgents: [
+                    // Baidu AI crawlers
+                    'ERNIEBot',
+                    'YiyanBot',
+                    // Anthropic / Claude crawlers & fetchers
+                    'ClaudeBot',
+                    'Claude-User',
+                    'Claude-SearchBot',
+                    'Claude-Agent',
+                    'Claude-Web',
+                    'claude-code',
+                    'anthropic-ai',
+                ],
+            },
+        },
+        blockedUserAgents: [] as string[],
+    },
 };

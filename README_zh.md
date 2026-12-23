@@ -101,6 +101,16 @@ export const SITE_CONFIG = {
 }
 ```
 
+### 爬虫访问控制配置
+
+可以在 `src/config.ts` 的 `SITE_CONFIG.crawlers` 中集中管理全站爬虫屏蔽规则，按 **常规搜索爬虫 (`groups.search`)** 与 **AI 爬虫 (`groups.ai`)** 两类分组，默认全面限制百度（`Baiduspider*`、`Baidu-YunGuanCe`、`Baidu-Transcoder`、`ERNIEBot`、`YiyanBot`）与 Anthropic/Claude（`ClaudeBot`、`Claude-User`、`Claude-SearchBot`、`Claude-Agent`、`Claude-Web`、`claude-code`、`anthropic-ai`）系产品爬虫：
+
+- `enabled`：是否启用爬虫限制（同时控制 `/robots.txt` 与边缘 Worker 拦截）。
+- `blockAtEdge`：是否在 Cloudflare Worker（`workers/index.ts`）层直接返回 `403` 阻止抓取全站内容（涵盖 HTML、`/raw/*`、`/llms.txt`、`/rss.xml`、`/sitemap.xml`、`/mcp*` 及静态资源）。
+- `allowRobotsTxt`：是否允许被限制的爬虫继续读取 `/robots.txt` 以获取 `Disallow: /` 声明（默认 `true`）。
+- `disallowPaths`：可选的全局 `User-agent: *` 禁止路径列表（作用于 `/robots.txt` 顶部规则，留空则输出 `Allow: /`）。
+- `groups.search` / `groups.ai`：分别控制常规搜索爬虫与 AI 爬虫的启停与清单（`/robots.txt` 中每组共用一条 `Disallow: /`）；也可通过 `blockedUserAgents` 追加自定义 `User-Agent` 关键字（不区分大小写）。
+
 ## 创作新内容
 
 ### 发布博客文章

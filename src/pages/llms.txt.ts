@@ -29,7 +29,7 @@ ${llms.principles}
 
 - [MCP Server](${site}/mcp): Model Context Protocol endpoint. \`GET\` opens the server-sent events stream; \`POST\` accepts JSON-RPC 2.0 messages.
 - [MCP Document Index](${site}/mcp/list_docs): \`GET\` returns the JSON catalog of indexed documents and metadata.
-- [MCP Search](${site}/mcp/search): Semantic search over indexed content. \`POST\` JSON: \`{"query": string, "top_k"?: number}\`.
+- [MCP Search](${site}/mcp/search): Semantic search over indexed blog posts and pages. \`POST\` JSON: \`{"query": string, "top_k"?: number}\`.
 - [MCP Context](${site}/mcp/context): Retrieves indexed text chunks. \`POST\` JSON: \`{"chunk_ids": string[]}\`; obtain chunk IDs from search results.
 
 ## Retrieval Guidance

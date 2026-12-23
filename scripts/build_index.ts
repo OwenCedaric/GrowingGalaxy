@@ -13,12 +13,37 @@ env.allowRemoteModels = true;
 
 const { size: CHUNK_SIZE } = MCP_CONFIG.chunking;
 const { localModel, dtype, pooling, normalize, dimensions } = MCP_CONFIG.ai;
-const { inputs, outputs, namespaces } = MCP_CONFIG.build;
 
+export const INDEX_STATE_VERSION = 2;
 const MAX_METADATA_TEXT_BYTES = 8192;
 
 export function hashText(text: string): string {
     return crypto.createHash('sha256').update(text).digest('hex');
+}
+
+/**
+ * Computes a versioned content + embedding configuration fingerprint so model/chunking
+ * updates or state schema migrations trigger clean re-embedding across all active documents.
+ */
+export function computeDocFingerprint(
+    rawContent: string,
+    options: {
+        localModel?: string;
+        pooling?: string;
+        normalize?: boolean;
+        chunkSize?: number;
+    } = {},
+): string {
+    return hashText(
+        JSON.stringify({
+            v: INDEX_STATE_VERSION,
+            model: options.localModel ?? localModel,
+            pooling: options.pooling ?? pooling,
+            normalize: options.normalize ?? normalize,
+            chunkSize: options.chunkSize ?? CHUNK_SIZE,
+            rawContent,
+        }),
+    );
 }
 
 async function walkDir(dir: string, fileList: string[] = []) {
@@ -182,10 +207,54 @@ interface ManifestEntry {
     chunk_ids: string[];
 }
 
-async function main() {
-    console.log(`Building index from distribution output (${inputs.blogDir})...`);
+export interface SearchIndexInput {
+    dirPath: string;
+    namespace: string;
+}
 
-    const stateDir = path.join(process.cwd(), 'state');
+export type EmbeddingExtractor = (
+    texts: string[],
+    options: { pooling: string; normalize: boolean },
+) => Promise<{ data: Float32Array | number[] }>;
+
+export interface BuildIndexOptions {
+    rootDir?: string;
+    buildConfig?: {
+        inputs: { blogDir: string; pagesDir: string };
+        outputs: typeof MCP_CONFIG.build.outputs;
+        namespaces: { blog: string; pages: string };
+    };
+    createExtractor?: () => Promise<EmbeddingExtractor>;
+}
+
+/**
+ * Returns only the AI-searchable input directories (blog posts and pages/about).
+ */
+export function getSearchIndexInputs(
+    buildConfig: {
+        inputs: { blogDir?: string; pagesDir?: string };
+        namespaces: { blog?: string; pages?: string };
+    } = MCP_CONFIG.build,
+): SearchIndexInput[] {
+    const candidateConfigs = [
+        { dirPath: buildConfig.inputs.blogDir, namespace: buildConfig.namespaces.blog },
+        { dirPath: buildConfig.inputs.pagesDir, namespace: buildConfig.namespaces.pages },
+    ];
+
+    return candidateConfigs.filter((item): item is SearchIndexInput => Boolean(item.dirPath && item.namespace));
+}
+
+/**
+ * Builds the static MCP document/chunk indexes and incremental Vectorize delta payloads.
+ */
+export async function buildIndex(options: BuildIndexOptions = {}) {
+    const rootDir = options.rootDir ?? process.cwd();
+    const buildConfig = options.buildConfig ?? MCP_CONFIG.build;
+    const { inputs: activeInputs, outputs: activeOutputs, namespaces: activeNamespaces } = buildConfig;
+
+    console.log(`Building index from distribution output (${activeInputs.blogDir})...`);
+
+    const stateDir = path.join(rootDir, 'state');
     const manifestPath = path.join(stateDir, 'manifest.json');
     let manifest: Record<string, ManifestEntry> = {};
 
@@ -199,19 +268,10 @@ async function main() {
         await fs.mkdir(stateDir, { recursive: true });
     }
 
-    const candidateConfigs = [
-        { dirPath: inputs.blogDir, namespace: namespaces.blog },
-        { dirPath: inputs.pagesDir, namespace: namespaces.pages },
-        { dirPath: (inputs as any).projectsDir, namespace: (namespaces as any).projects },
-        { dirPath: (inputs as any).tracesDir, namespace: (namespaces as any).traces },
-    ];
-
-    const inputConfigs = candidateConfigs
-        .filter((item): item is { dirPath: string; namespace: string } => Boolean(item.dirPath && item.namespace))
-        .map(({ dirPath, namespace }) => ({
-            dir: path.join(process.cwd(), dirPath),
-            namespace,
-        }));
+    const inputConfigs = getSearchIndexInputs(buildConfig).map(({ dirPath, namespace }) => ({
+        dir: path.resolve(rootDir, dirPath),
+        namespace,
+    }));
 
     const fileEntries: { file: string; namespace: string; baseDir: string }[] = [];
     for (const { dir, namespace } of inputConfigs) {
@@ -228,14 +288,20 @@ async function main() {
 
     console.log(`Found ${fileEntries.length} markdown files across collections.`);
 
-    const mcpDir = path.join(process.cwd(), outputs.mcpDir);
+    const mcpDir = path.resolve(rootDir, activeOutputs.mcpDir);
     await fs.mkdir(mcpDir, { recursive: true });
 
-    let extractor: any = null;
+    let extractor: EmbeddingExtractor | null = null;
     const getExtractor = async () => {
         if (!extractor) {
-            console.log(`Loading embedding model (${localModel} to match Cloudflare Workers AI)...`);
-            extractor = await pipeline('feature-extraction', localModel, { dtype: dtype as any });
+            if (options.createExtractor) {
+                extractor = await options.createExtractor();
+            } else {
+                console.log(`Loading embedding model (${localModel} to match Cloudflare Workers AI)...`);
+                extractor = (await pipeline('feature-extraction', localModel, {
+                    dtype: dtype as any,
+                })) as unknown as EmbeddingExtractor;
+            }
         }
         return extractor;
     };
@@ -265,18 +331,20 @@ async function main() {
         const { ai } = parsed.data;
         if (ai?.searchable === false) continue;
 
-        const currentHash = hashText(rawContent);
+        const effectiveChunkSize = parsed.data.ai?.chunk_size || CHUNK_SIZE;
+        const currentHash = computeDocFingerprint(rawContent, {
+            localModel,
+            pooling,
+            normalize,
+            chunkSize: effectiveChunkSize,
+        });
         const url = `/raw/${namespace}/${filename}.md`;
         const canonicalHref =
             typeof parsed.data.canonical_url === 'string' && parsed.data.canonical_url.trim().length > 0
                 ? parsed.data.canonical_url.trim()
-                : namespace === namespaces.blog
+                : namespace === activeNamespaces.blog
                   ? getCanonicalUrl('blog', filename)
-                  : namespace === namespaces.traces
-                    ? getCanonicalUrl('traces', filename)
-                    : namespace === namespaces.projects
-                      ? getCanonicalUrl('projects', filename)
-                      : getCanonicalUrl('pages', filename);
+                  : getCanonicalUrl('pages', filename);
         const fullCanonical = new URL(canonicalHref);
         const canonical_url = `${fullCanonical.pathname}${fullCanonical.hash}`;
 
@@ -288,28 +356,7 @@ async function main() {
             namespace,
         });
 
-        let contentToChunk = parsed.content || '';
-        if (namespace === namespaces.traces) {
-            const metaParts: string[] = [];
-            if (parsed.data.site_name) metaParts.push(`Location: ${parsed.data.site_name}`);
-            if (parsed.data.baseline?.coordinates) metaParts.push(`Coordinates: ${parsed.data.baseline.coordinates}`);
-            if (parsed.data.baseline?.environment) metaParts.push(`Environment: ${parsed.data.baseline.environment}`);
-            if (parsed.data.date) metaParts.push(`Date: ${parsed.data.date}`);
-            if (parsed.data.tags?.length) metaParts.push(`Tags: ${parsed.data.tags.join(', ')}`);
-            if (metaParts.length > 0) {
-                contentToChunk = `[Trace Spatial Context: ${metaParts.join(' | ')}]\n\n` + contentToChunk;
-            }
-        } else if (namespace === namespaces.projects) {
-            const metaParts: string[] = [];
-            if (parsed.data.description) metaParts.push(`Description: ${parsed.data.description}`);
-            if (parsed.data.github) metaParts.push(`GitHub: ${parsed.data.github}`);
-            if (parsed.data.url) metaParts.push(`Demo URL: ${parsed.data.url}`);
-            if (metaParts.length > 0) {
-                contentToChunk = `[Project Context: ${metaParts.join(' | ')}]\n\n` + contentToChunk;
-            }
-        }
-
-        const effectiveChunkSize = parsed.data.ai?.chunk_size || CHUNK_SIZE;
+        const contentToChunk = parsed.content || '';
         const textChunks = structuralChunkText(contentToChunk, parsed.data.title || filename, effectiveChunkSize);
         const chunkIds: string[] = [];
 
@@ -324,10 +371,6 @@ async function main() {
         if (existingEntry && existingEntry.hash === currentHash) {
             newManifest[manifestKey] = existingEntry;
             continue;
-        }
-
-        if (existingEntry) {
-            idsToDelete.push(...existingEntry.chunk_ids);
         }
 
         if (textChunks.length > 0) {
@@ -355,16 +398,25 @@ async function main() {
         console.log(`Processed ${file} -> ${textChunks.length} chunks`);
     }
 
-    const currentKeys = new Set(Object.keys(newManifest));
-    for (const [oldKey, oldData] of Object.entries(manifest)) {
-        if (!currentKeys.has(oldKey)) {
-            idsToDelete.push(...oldData.chunk_ids);
+    const retainedChunkIds = new Set<string>();
+    for (const entry of Object.values(newManifest)) {
+        for (const chunkId of entry.chunk_ids) {
+            retainedChunkIds.add(chunkId);
         }
     }
+    const deletionSet = new Set<string>();
+    for (const oldData of Object.values(manifest)) {
+        for (const chunkId of oldData.chunk_ids) {
+            if (!retainedChunkIds.has(chunkId)) {
+                deletionSet.add(chunkId);
+            }
+        }
+    }
+    idsToDelete.push(...deletionSet);
 
     const writeAsset = async (filename: string, content: string) => {
         await fs.writeFile(path.join(mcpDir, filename), content);
-        const distMcpDir = path.join(process.cwd(), 'dist', 'mcp');
+        const distMcpDir = path.join(rootDir, 'dist', 'mcp');
         try {
             await fs.mkdir(distMcpDir, { recursive: true });
             await fs.writeFile(path.join(distMcpDir, filename), content);
@@ -374,29 +426,29 @@ async function main() {
 
     const uniqueChunks = Array.from(new Map(allChunksOut.map((c) => [c.id, c])).values());
 
-    if (indexJson.length > 0) await writeAsset(outputs.indexFile, JSON.stringify(indexJson, null, 2));
-    if (uniqueChunks.length > 0) await writeAsset(outputs.chunksFile, JSON.stringify(uniqueChunks, null, 2));
+    await writeAsset(activeOutputs.indexFile, JSON.stringify(indexJson, null, 2));
+    await writeAsset(activeOutputs.chunksFile, JSON.stringify(uniqueChunks, null, 2));
 
     if (vectorsNdjson.length > 0) {
-        await fs.writeFile(path.join(process.cwd(), outputs.vectorsFile), vectorsNdjson.join('\n'));
+        await fs.writeFile(path.join(rootDir, activeOutputs.vectorsFile), vectorsNdjson.join('\n'));
     } else {
         console.log('No vectors to update in this build run.');
-        await fs.rm(path.join(process.cwd(), outputs.vectorsFile)).catch(() => {});
+        await fs.rm(path.join(rootDir, activeOutputs.vectorsFile)).catch(() => {});
     }
 
     await fs.writeFile(manifestPath, JSON.stringify(newManifest, null, 2));
-    await fs.writeFile(path.join(process.cwd(), 'deletions.json'), JSON.stringify(idsToDelete));
+    await fs.writeFile(path.join(rootDir, 'deletions.json'), JSON.stringify(idsToDelete));
 
     console.log(`\n✨ MCP Index Build Complete`);
     console.log(`--------------------------------`);
     console.log(`- New Chunks: ${newVectorChunksCount}`);
     console.log(`- Deleted Chunks: ${idsToDelete.length}`);
     console.log(`- Dimensions: ${dimensions}`);
-    console.log(`- Assets generated in: ${outputs.mcpDir} and dist/mcp`);
+    console.log(`- Assets generated in: ${activeOutputs.mcpDir} and dist/mcp`);
     console.log(`--------------------------------\n`);
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
-    main().catch(console.error);
+    buildIndex().catch(console.error);
 }

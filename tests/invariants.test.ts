@@ -5,6 +5,7 @@ import path from 'node:path';
 import matter from 'gray-matter';
 import { registerHooks } from 'node:module';
 import { SITE_CONFIG } from '../src/config.ts';
+import { MCP_CONFIG } from '../mcp.config.ts';
 import { arbArray, arbBool, arbFloat, arbInt, arbOneOf, arbRecord, arbString, assertProperty } from './prop';
 
 registerHooks({
@@ -26,9 +27,13 @@ const { getCanonicalUrl } = await import('../src/utils/mcp-meta.ts');
 const { buildProjectPageMap, getProjectCanonicalPath } = await import('../src/utils/project-pagination.ts');
 const { parseCoordinateStr } = await import('../src/utils/city-roads/fetchRoads.ts');
 const { projectMercator, getProjectedWays } = await import('../src/utils/city-roads/renderRoadsCanvas.ts');
-const { structuralChunkText } = await import('../scripts/build_index.ts');
+const { structuralChunkText, getSearchIndexInputs, buildIndex, computeDocFingerprint, hashText } =
+    await import('../scripts/build_index.ts');
 const { escapeXml, extractEntryDate, findContentFile } = await import('../astro.config.mjs');
-const { getCategoryFromUrl, splitHighlightParts } = await import('../src/components/ui/SearchResults.tsx');
+const { getCategoryFromUrl, splitHighlightParts, filterAiSearchResults } =
+    await import('../src/components/ui/SearchResults.tsx');
+const { parseAiChunkText, groupAiResultsByDocument, filterAiDocumentGroups } =
+    await import('../src/utils/ai-search.ts');
 const { resolveTraceSelection } = await import('../src/components/traces/TracesExplorer.tsx');
 const {
     default: worker,
@@ -575,5 +580,437 @@ test('Fixed Bug 16: resolveAreaId prevents homonym hijacking (Sanya, China != Fr
         assert.ok(queried[0].includes(encodeURIComponent('springfield, oregon')));
     } finally {
         globalThis.fetch = originalFetch;
+    }
+});
+
+test('Fixed Bug 17: AI search indexes and serves only blog posts and pages (about), excluding projects and traces', async () => {
+    // 1. MCP_CONFIG only exposes blog and pages
+    assert.deepEqual(Object.keys(MCP_CONFIG.build.inputs).sort(), ['blogDir', 'pagesDir']);
+    assert.deepEqual(Object.values(MCP_CONFIG.build.namespaces).sort(), ['blog', 'pages']);
+
+    // 2. getSearchIndexInputs ignores any projectsDir / tracesDir even if supplied
+    const inputsFromExtra = getSearchIndexInputs({
+        inputs: {
+            blogDir: 'dist/raw/blog',
+            pagesDir: 'dist/raw/pages',
+            projectsDir: 'dist/raw/projects',
+            tracesDir: 'dist/raw/traces',
+        } as typeof MCP_CONFIG.build.inputs,
+        namespaces: {
+            blog: 'blog',
+            pages: 'pages',
+            projects: 'projects',
+            traces: 'traces',
+        } as typeof MCP_CONFIG.build.namespaces,
+    });
+    assert.deepEqual(inputsFromExtra, [
+        { dirPath: 'dist/raw/blog', namespace: 'blog' },
+        { dirPath: 'dist/raw/pages', namespace: 'pages' },
+    ]);
+
+    // 3. End-to-end buildIndex excludes projects/traces and emits deletions for stale vectors
+    const tmpRoot = fs.mkdtempSync(path.join(process.cwd(), '.tmp-ai-scope-'));
+    try {
+        const blogRawDir = path.join(tmpRoot, 'dist/raw/blog/2026');
+        const pagesRawDir = path.join(tmpRoot, 'dist/raw/pages');
+        const projectsRawDir = path.join(tmpRoot, 'dist/raw/projects');
+        const tracesRawDir = path.join(tmpRoot, 'dist/raw/traces/2025');
+        const stateDir = path.join(tmpRoot, 'state');
+
+        fs.mkdirSync(blogRawDir, { recursive: true });
+        fs.mkdirSync(pagesRawDir, { recursive: true });
+        fs.mkdirSync(projectsRawDir, { recursive: true });
+        fs.mkdirSync(tracesRawDir, { recursive: true });
+        fs.mkdirSync(stateDir, { recursive: true });
+
+        const blogMd = matter.stringify('Macro analysis about China and capital flows.', {
+            title: 'China Macro',
+            id: '2026/china-macro',
+        });
+        const aboutMd = matter.stringify('Core principles and reasoning framework.', {
+            title: 'About',
+            id: 'about',
+        });
+        const projectMd = matter.stringify('Tinge project demo.', {
+            title: 'Tinge',
+            id: 'tingecedais',
+            description: 'An immersive typographic environment.',
+        });
+        const traceMd = matter.stringify('Observation notes from Tokyo.', {
+            title: 'Tokyo',
+            id: '2025/tokyo-04',
+        });
+
+        fs.writeFileSync(path.join(blogRawDir, 'china-macro.md'), blogMd, 'utf8');
+        fs.writeFileSync(path.join(pagesRawDir, 'about.md'), aboutMd, 'utf8');
+        fs.writeFileSync(path.join(projectsRawDir, 'tingecedais.md'), projectMd, 'utf8');
+        fs.writeFileSync(path.join(tracesRawDir, 'tokyo-04.md'), traceMd, 'utf8');
+
+        // Seed state/manifest.json with legacy unprefixed 'about' + old projects & traces entries
+        fs.writeFileSync(
+            path.join(stateDir, 'manifest.json'),
+            JSON.stringify({
+                about: { hash: computeDocFingerprint(aboutMd), chunk_ids: ['about-chunk-0'] },
+                'projects:tingecedais': { hash: 'old-proj-hash', chunk_ids: ['tingecedais-chunk-0'] },
+                'traces:2025/tokyo-04': { hash: 'old-trace-hash', chunk_ids: ['2025/tokyo-04-chunk-0'] },
+            }),
+            'utf8',
+        );
+
+        await buildIndex({
+            rootDir: tmpRoot,
+            createExtractor: async () => async (texts) => ({
+                data: new Float32Array(texts.length * 4).fill(0.25),
+            }),
+        });
+
+        const indexDocs = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'public/mcp/index.json'), 'utf8')) as {
+            id: string;
+            namespace: string;
+        }[];
+        assert.deepEqual(indexDocs.map((d) => `${d.namespace}:${d.id}`).sort(), [
+            'blog:2026/china-macro',
+            'pages:about',
+        ]);
+
+        const chunks = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'dist/mcp/chunks.json'), 'utf8')) as {
+            doc_id: string;
+            namespace: string;
+        }[];
+        assert.equal(
+            chunks.every((c) => c.namespace === 'blog' || c.namespace === 'pages'),
+            true,
+        );
+        assert.equal(
+            chunks.some((c) => c.doc_id === 'tingecedais' || c.doc_id === '2025/tokyo-04'),
+            false,
+        );
+
+        const vectors = fs
+            .readFileSync(path.join(tmpRoot, 'vectors.ndjson'), 'utf8')
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line) as { metadata: { namespace: string; doc_id: string } });
+        assert.equal(vectors.length, 1);
+        assert.equal(vectors[0].metadata.namespace, 'blog');
+        assert.equal(vectors[0].metadata.doc_id, '2026/china-macro');
+
+        const deletions = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'deletions.json'), 'utf8')) as string[];
+        assert.deepEqual(deletions.sort(), ['2025/tokyo-04-chunk-0', 'tingecedais-chunk-0']);
+
+        const updatedManifest = JSON.parse(fs.readFileSync(path.join(stateDir, 'manifest.json'), 'utf8')) as Record<
+            string,
+            unknown
+        >;
+        assert.deepEqual(Object.keys(updatedManifest).sort(), ['blog:2026/china-macro', 'pages:about']);
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+
+    // 4. Worker tools/list and vector search filter out projects/traces/non-allowed namespaces
+    const envWithMixedMatches = {
+        ASSETS: { fetch: async () => new Response('miss', { status: 404 }) },
+        AI: { run: async () => ({ data: [[0.1, 0.2]] }) },
+        VECTORIZE: {
+            query: async () => ({
+                matches: [
+                    {
+                        id: 'tingecedais-chunk-0',
+                        score: 0.99,
+                        metadata: { namespace: 'projects', doc_id: 'tingecedais' },
+                    },
+                    {
+                        id: '2025/tokyo-04-chunk-0',
+                        score: 0.95,
+                        metadata: { namespace: 'traces', doc_id: '2025/tokyo-04' },
+                    },
+                    {
+                        id: '2026/china-macro-chunk-0',
+                        score: 0.88,
+                        metadata: { namespace: 'blog', doc_id: '2026/china-macro' },
+                    },
+                    { id: 'about-chunk-0', score: 0.82, metadata: { namespace: 'pages', doc_id: 'about' } },
+                    { id: 'legacy-chunk-0', score: 0.8, metadata: { doc_id: 'legacy' } },
+                ],
+            }),
+        },
+    } as unknown as Parameters<typeof worker.fetch>[1];
+
+    const listRes = await worker.fetch(
+        new Request('https://ceda.is/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        }),
+        envWithMixedMatches,
+        {} as ExecutionContext,
+    );
+    const listJson = (await listRes.json()) as {
+        result: { tools: { name: string; inputSchema: { properties: { namespace: { enum: string[] } } } }[] };
+    };
+    const searchTool = listJson.result.tools.find((t) => t.name === 'search');
+    assert.deepEqual(searchTool?.inputSchema.properties.namespace.enum, ['all', 'blog', 'pages']);
+
+    const legacySearchRes = await worker.fetch(
+        new Request('https://ceda.is/mcp/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: '中国', top_k: 5 }),
+        }),
+        envWithMixedMatches,
+        {} as ExecutionContext,
+    );
+    const legacySearchJson = (await legacySearchRes.json()) as {
+        results: { chunk_id: string; metadata: { namespace: string } }[];
+    };
+    assert.deepEqual(
+        legacySearchJson.results.map((r) => r.chunk_id),
+        ['2026/china-macro-chunk-0', 'about-chunk-0'],
+    );
+
+    const projectScopeRes = await worker.fetch(
+        new Request('https://ceda.is/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 2,
+                method: 'tools/call',
+                params: { name: 'search', arguments: { query: 'tinge', namespace: 'projects' } },
+            }),
+        }),
+        envWithMixedMatches,
+        {} as ExecutionContext,
+    );
+    const projectScopeJson = (await projectScopeRes.json()) as {
+        result: { content: { text: string }[] };
+    };
+    assert.deepEqual(JSON.parse(projectScopeJson.result.content[0].text), { results: [] });
+
+    // 5. Frontend filterAiSearchResults drops projects and traces defensively
+    const filteredUi = filterAiSearchResults([
+        {
+            chunk_id: 'p-0',
+            score: 0.9,
+            metadata: {
+                doc_id: 'tingecedais',
+                url: '/raw/projects/tingecedais.md',
+                canonical_url: '/projects#tingecedais',
+                namespace: 'projects',
+                text: 'p',
+            },
+        },
+        {
+            chunk_id: 't-0',
+            score: 0.85,
+            metadata: {
+                doc_id: '2025/tokyo-04',
+                url: '/raw/traces/2025/tokyo-04.md',
+                canonical_url: '/traces/2025/tokyo-04',
+                namespace: 'traces',
+                text: 't',
+            },
+        },
+        {
+            chunk_id: 'b-0',
+            score: 0.8,
+            metadata: {
+                doc_id: '2026/china-macro',
+                url: '/raw/blog/2026/china-macro.md',
+                canonical_url: '/blog/2026/china-macro',
+                namespace: 'blog',
+                text: 'b',
+            },
+        },
+        {
+            chunk_id: 'a-0',
+            score: 0.75,
+            metadata: {
+                doc_id: 'about',
+                url: '/raw/pages/about.md',
+                canonical_url: '/about',
+                namespace: 'pages',
+                text: 'a',
+            },
+        },
+    ]);
+    assert.deepEqual(
+        filteredUi.map((r) => r.chunk_id),
+        ['b-0', 'a-0'],
+    );
+});
+
+test('Fixed Bug 18: AI search parses Context metadata, groups fragments by document, and supports scope/score filtering', async () => {
+    // 1. parseAiChunkText extracts title + section and removes raw Context/Markdown clutter
+    const parsedBlog = parseAiChunkText(
+        'Context: [2026年中国一季度宏观经济数据拆解] > [固定资产投资]\n\n## 固定资产投资\n\n![](https://image.ceda.is/x.avif)\n\n在全国**固定资产投资**微增 [1.7%](https://example.com) 的背景下。',
+        '2026/china-q1-2026-macroeconomic-data-analysis',
+    );
+    assert.equal(parsedBlog.title, '2026年中国一季度宏观经济数据拆解');
+    assert.equal(parsedBlog.section, '固定资产投资');
+    assert.equal(parsedBlog.excerpt, '在全国固定资产投资微增 1.7% 的背景下。');
+
+    const parsedIntro = parseAiChunkText('Context: [About] > [Intro]\n\n---\n\nCore statement.', 'about');
+    assert.equal(parsedIntro.title, 'About');
+    assert.equal(parsedIntro.section, null);
+    assert.equal(parsedIntro.excerpt, 'Core statement.');
+
+    const parsedFallback = parseAiChunkText('Plain snippet without context header.', '2026/my-post-slug');
+    assert.equal(parsedFallback.title, 'my post slug');
+    assert.equal(parsedFallback.section, null);
+    assert.equal(parsedFallback.excerpt, 'Plain snippet without context header.');
+
+    // 2. groupAiResultsByDocument consolidates multi-chunk hits per document and drops projects/traces
+    const grouped = groupAiResultsByDocument([
+        {
+            chunk_id: '2026/china-macro-chunk-2',
+            score: 0.42,
+            metadata: {
+                doc_id: '2026/china-macro',
+                url: '/raw/blog/2026/china-macro.md',
+                canonical_url: '/blog/2026/china-macro',
+                namespace: 'blog',
+                text: 'Context: [2026年中国一季度宏观经济数据拆解] > [民间投资]\n\n民间投资同比下降。',
+            },
+        },
+        {
+            chunk_id: 'tinge-chunk-0',
+            score: 0.99,
+            metadata: {
+                doc_id: 'tingecedais',
+                url: '/raw/projects/tingecedais.md',
+                canonical_url: '/projects#tingecedais',
+                namespace: 'projects',
+                text: 'Context: [Tinge] > [Intro]\n\nProject noise',
+            },
+        },
+        {
+            chunk_id: 'about-chunk-0',
+            score: 0.56,
+            metadata: {
+                doc_id: 'about',
+                url: '/raw/pages/about.md',
+                canonical_url: '/about',
+                namespace: 'pages',
+                text: 'Context: [About] > [Core principle]\n\n**I question why you say it.**',
+            },
+        },
+        {
+            chunk_id: '2026/china-macro-chunk-1',
+            score: 0.68,
+            metadata: {
+                doc_id: '2026/china-macro',
+                url: '/raw/blog/2026/china-macro.md',
+                canonical_url: '/blog/2026/china-macro',
+                namespace: 'blog',
+                text: 'Context: [2026年中国一季度宏观经济数据拆解] > [固定资产投资]\n\n政府投资提供增长稳定性。',
+            },
+        },
+        {
+            chunk_id: '2026/ai-fanatics-chunk-0',
+            score: 0.48,
+            metadata: {
+                doc_id: '2026/ai-fanatics',
+                url: '/raw/blog/2026/ai-fanatics.md',
+                canonical_url: '/blog/2026/ai-fanatics',
+                namespace: 'blog',
+                text: 'Context: [AI 的狂热信徒] > [Intro]\n\n基础设施折旧周期。',
+            },
+        },
+    ]);
+
+    assert.equal(grouped.length, 3);
+    assert.equal(grouped[0].title, '2026年中国一季度宏观经济数据拆解');
+    assert.equal(grouped[0].scopeLabel, 'Post');
+    assert.equal(grouped[0].year, '2026');
+    assert.equal(grouped[0].bestScore, 0.68);
+    assert.deepEqual(
+        grouped[0].fragments.map((f) => f.section),
+        ['固定资产投资', '民间投资'],
+    );
+    assert.equal(grouped[1].scopeLabel, 'About');
+    assert.equal(grouped[1].year, null);
+
+    // 3. filterAiDocumentGroups handles scope, score threshold, and sort mode
+    const aboutOnly = filterAiDocumentGroups(grouped, { scope: 'about' });
+    assert.deepEqual(
+        aboutOnly.map((g) => g.docId),
+        ['about'],
+    );
+
+    const highOnly = filterAiDocumentGroups(grouped, { minScore: 0.5 });
+    assert.deepEqual(
+        highOnly.map((g) => g.docId),
+        ['2026/china-macro', 'about'],
+    );
+    assert.equal(highOnly[0].fragments.length, 1);
+
+    const sortedByHits = filterAiDocumentGroups(grouped, { sortBy: 'fragments' });
+    assert.equal(sortedByHits[0].docId, '2026/china-macro');
+    assert.equal(sortedByHits[0].fragments.length, 2);
+
+    // 4. SearchResults UI no longer renders 'Fragment from Content' boilerplate
+    const searchUiSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ui/SearchResults.tsx'), 'utf8');
+    assert.equal(searchUiSrc.includes('Fragment from Content'), false);
+    assert.ok(searchUiSrc.includes('groupAiResultsByDocument'));
+});
+
+test('Fixed Bug 19: buildIndex re-embeds v1 legacy hashes without deleting active chunks and only deletes shrunk trailing chunks', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(process.cwd(), '.tmp-ai-reembed-'));
+    try {
+        const blogRawDir = path.join(tmpRoot, 'dist/raw/blog/2026');
+        const pagesRawDir = path.join(tmpRoot, 'dist/raw/pages');
+        const stateDir = path.join(tmpRoot, 'state');
+        fs.mkdirSync(blogRawDir, { recursive: true });
+        fs.mkdirSync(pagesRawDir, { recursive: true });
+        fs.mkdirSync(stateDir, { recursive: true });
+
+        const drugPost = matter.stringify('药品监管与审批制度分析。', {
+            title: '医药帝国',
+            id: '2026/drug-empire',
+        });
+        const aboutPage = matter.stringify('Core principles.', {
+            title: 'About',
+            id: 'about',
+        });
+
+        fs.writeFileSync(path.join(blogRawDir, 'drug-empire.md'), drugPost, 'utf8');
+        fs.writeFileSync(path.join(pagesRawDir, 'about.md'), aboutPage, 'utf8');
+
+        // Simulate legacy v1 manifest (raw sha256 hash) where blog post previously had 3 chunks and now has 1
+        fs.writeFileSync(
+            path.join(stateDir, 'manifest.json'),
+            JSON.stringify({
+                'blog:2026/drug-empire': {
+                    hash: hashText(drugPost),
+                    chunk_ids: ['2026/drug-empire-chunk-0', '2026/drug-empire-chunk-1', '2026/drug-empire-chunk-2'],
+                },
+                'pages:about': {
+                    hash: hashText(aboutPage),
+                    chunk_ids: ['about-chunk-0'],
+                },
+            }),
+            'utf8',
+        );
+
+        await buildIndex({
+            rootDir: tmpRoot,
+            createExtractor: async () => async (texts) => ({
+                data: new Float32Array(texts.length * 4).fill(0.5),
+            }),
+        });
+
+        const vectors = fs
+            .readFileSync(path.join(tmpRoot, 'vectors.ndjson'), 'utf8')
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line) as { id: string; metadata: { namespace: string } });
+        assert.deepEqual(vectors.map((v) => v.id).sort(), ['2026/drug-empire-chunk-0', 'about-chunk-0']);
+
+        const deletions = JSON.parse(fs.readFileSync(path.join(tmpRoot, 'deletions.json'), 'utf8')) as string[];
+        // Retained/upserted chunk-0 and about-chunk-0 MUST NOT be deleted; only obsolete trailing chunks are deleted
+        assert.deepEqual(deletions.sort(), ['2026/drug-empire-chunk-1', '2026/drug-empire-chunk-2']);
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
 });

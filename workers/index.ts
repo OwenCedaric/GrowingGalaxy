@@ -1,6 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { MCP_CONFIG } from '../mcp.config';
 import { SITE_CONFIG } from '../src/config';
+import { evaluateCrawlerRequest, resolveCrawlerConfig } from '../src/utils/crawler-policy';
 
 export interface AiBinding {
     run(model: string, input: Record<string, unknown>): Promise<unknown>;
@@ -61,6 +62,12 @@ const chunksIndexCache = new Map<string, { list: ChunkRecord[]; byId: Map<string
 export default {
     async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
         const url = new URL(request.url);
+
+        const crawlerPolicy = resolveCrawlerConfig(SITE_CONFIG);
+        const blockedResponse = evaluateCrawlerRequest(request, url, crawlerPolicy);
+        if (blockedResponse) {
+            return blockedResponse;
+        }
 
         // MCP 路由分发
         if (url.pathname.startsWith(MCP_CONFIG.routes.base)) {
@@ -291,6 +298,9 @@ const MAX_QUERY_LENGTH = 500;
 const MIN_TOP_K = 1;
 const MAX_TOP_K = 50;
 
+export const ALLOWED_SEARCH_NAMESPACES = Object.values(MCP_CONFIG.build.namespaces) as readonly string[];
+const ALLOWED_SEARCH_NAMESPACE_SET = new Set<string>(ALLOWED_SEARCH_NAMESPACES);
+
 function resolveTopK(rawTopK: unknown, defaultTopK: number): number {
     if (rawTopK === undefined || rawTopK === null || rawTopK === '') return defaultTopK;
     const numeric = Number(rawTopK);
@@ -303,6 +313,12 @@ async function performVectorSearch(env: Env, rawQuery: unknown, rawTopK: unknown
     const query = String(rawQuery).slice(0, MAX_QUERY_LENGTH);
     const topK = resolveTopK(rawTopK, search.defaultTopK);
 
+    const requestedNamespace =
+        typeof namespace === 'string' && namespace.trim() !== '' && namespace !== 'all' ? namespace.trim() : null;
+    if (requestedNamespace && !ALLOWED_SEARCH_NAMESPACE_SET.has(requestedNamespace)) {
+        return { results: [] };
+    }
+
     const aiResp = await runAiWithRetry(env, ai.cloudflareModel, { text: query });
     if (!aiResp?.data) {
         return { results: [], error: aiResp?.error || 'Embedding failed' };
@@ -314,14 +330,15 @@ async function performVectorSearch(env: Env, rawQuery: unknown, rawTopK: unknown
     }
     const vector = rawVec as number[];
 
-    const requestedNamespace = namespace && namespace !== 'all' ? namespace : null;
     const fetchTopK = requestedNamespace ? Math.max(topK * 3, 15) : topK;
 
     const m = await env.VECTORIZE.query(vector, { topK: fetchTopK, returnMetadata: true });
-    let matches: VectorMatchItem[] = (m.matches || []) as VectorMatchItem[];
-    if (requestedNamespace) {
-        matches = matches.filter((x) => x.metadata?.namespace === requestedNamespace);
-    }
+    const matches: VectorMatchItem[] = ((m.matches || []) as VectorMatchItem[]).filter((x) => {
+        const ns = typeof x.metadata?.namespace === 'string' ? x.metadata.namespace : '';
+        if (!ALLOWED_SEARCH_NAMESPACE_SET.has(ns)) return false;
+        if (requestedNamespace && ns !== requestedNamespace) return false;
+        return true;
+    });
 
     const results = matches.slice(0, topK).map((x) => ({
         chunk_id: x.id,
@@ -478,7 +495,7 @@ async function processJsonRpcMessage(
                 tools: [
                     {
                         name: 'search',
-                        description: 'Semantically search the blog, projects, traces, and pages.',
+                        description: 'Semantically search blog posts and pages.',
                         inputSchema: {
                             type: 'object',
                             properties: {
@@ -490,9 +507,8 @@ async function processJsonRpcMessage(
                                 },
                                 namespace: {
                                     type: 'string',
-                                    description:
-                                        "Filter by content namespace (e.g. 'all', 'blog', 'projects', 'traces', 'pages')",
-                                    enum: ['all', 'blog', 'projects', 'traces', 'pages'],
+                                    description: `Filter by content namespace (${['all', ...ALLOWED_SEARCH_NAMESPACES].map((ns) => `'${ns}'`).join(', ')})`,
+                                    enum: ['all', ...ALLOWED_SEARCH_NAMESPACES],
                                     default: 'all',
                                 },
                             },
@@ -608,7 +624,12 @@ export async function handleMcpRequest(url: URL, request: Request, env: Env): Pr
 
             // 处理遗留自定义 POST API
             if (path === routes.search && body?.query) {
-                const payload = await performVectorSearch(env, body.query, body.top_k, undefined);
+                const payload = await performVectorSearch(
+                    env,
+                    body.query,
+                    body.top_k,
+                    (body as { namespace?: unknown }).namespace,
+                );
                 return new Response(JSON.stringify(payload), { headers: corsHeaders() });
             }
 

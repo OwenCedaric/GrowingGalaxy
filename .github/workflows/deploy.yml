@@ -114,6 +114,13 @@ jobs:
              echo "rebuilt=true" >> $GITHUB_OUTPUT
              echo "Purging local state manifest due to index rebuild..."
              rm -f state/manifest.json
+          else
+             VECTOR_COUNT=$(npx wrangler vectorize info $INDEX_NAME --json 2>/dev/null | jq -r '.. | .vectorCount? // .vectorsCount? | select(. != null)' | head -n 1 || true)
+             echo "Remote Vectorize vectorCount: ${VECTOR_COUNT:-unknown}"
+             if [ "$VECTOR_COUNT" = "0" ] && [ -f state/manifest.json ]; then
+                 echo "Remote Vectorize index is empty while state/manifest.json exists. Purging stale manifest..."
+                 rm -f state/manifest.json
+             fi
           fi
 
       - name: Build Astro site
@@ -153,9 +160,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -s vectors.ndjson ]; then
-            npx wrangler vectorize insert ${{ steps.reconcile.outputs.index_name }} --file=vectors.ndjson
+            npx wrangler vectorize upsert ${{ steps.reconcile.outputs.index_name }} --file=vectors.ndjson --batch-size=5000
           else
-            echo "vectors.ndjson is empty or not found. Skipping insert."
+            echo "vectors.ndjson is empty or not found. Skipping upsert."
           fi
 
       - name: Commit and Push State
