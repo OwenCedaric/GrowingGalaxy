@@ -170,12 +170,12 @@ test('Lightbox & Search URL helpers behave deterministically across edge cases',
     );
 
     const arbQueries = arbArray(arbString({ minLen: 0, maxLen: 20 }), { minLen: 1, maxLen: 5 });
-    assertProperty('parseSearchParams preserves q and ai mode strictly', arbQueries, (parts) => {
+    assertProperty('parseSearchParams preserves q and ignores legacy mode params', arbQueries, (parts) => {
         const q = parts.join(' ').trim();
         const urlAi = `?q=${encodeURIComponent(q)}&mode=ai`;
-        assert.deepEqual(parseSearchParams(urlAi), { query: q, mode: 'ai' });
+        assert.deepEqual(parseSearchParams(urlAi), { query: q });
         const urlKw = `?q=${encodeURIComponent(q)}&mode=anything`;
-        assert.deepEqual(parseSearchParams(urlKw), { query: q, mode: 'keyword' });
+        assert.deepEqual(parseSearchParams(urlKw), { query: q });
     });
 });
 

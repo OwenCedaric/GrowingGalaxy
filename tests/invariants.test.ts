@@ -30,10 +30,14 @@ const { projectMercator, getProjectedWays } = await import('../src/utils/city-ro
 const { structuralChunkText, getSearchIndexInputs, buildIndex, computeDocFingerprint, hashText } =
     await import('../scripts/build_index.ts');
 const { escapeXml, extractEntryDate, findContentFile } = await import('../astro.config.mjs');
-const { getCategoryFromUrl, splitHighlightParts, filterAiSearchResults } =
-    await import('../src/components/ui/SearchResults.tsx');
-const { parseAiChunkText, groupAiResultsByDocument, filterAiDocumentGroups } =
-    await import('../src/utils/ai-search.ts');
+const { getCategoryFromUrl } = await import('../src/components/ui/SearchResults.tsx');
+const {
+    resolveSearchScope,
+    extractYearFromResult,
+    buildKeywordFragments,
+    normalizePagefindResults,
+    filterKeywordDocuments,
+} = await import('../src/utils/keyword-search.ts');
 const { resolveTraceSelection } = await import('../src/components/traces/TracesExplorer.tsx');
 const {
     default: worker,
@@ -420,7 +424,7 @@ test('Fixed Bug 9: structuralChunkText ignores # inside fenced code and splits u
     );
 });
 
-test('Fixed Bug 10: SearchResults escapes HTML by React node splitting and classifies /traces & /projects accurately', () => {
+test('Fixed Bug 10: SearchResults classifies /traces & /projects accurately and keeps frontend search strictly local (Pagefind)', () => {
     assert.equal(getCategoryFromUrl('/traces/2025/tokyo-04/'), 'Traces');
     assert.equal(getCategoryFromUrl('/projects/'), 'Projects');
     assert.equal(getCategoryFromUrl('/gallery/2025/shinjukugyoencherryblossoms/'), 'Gallery');
@@ -428,14 +432,9 @@ test('Fixed Bug 10: SearchResults escapes HTML by React node splitting and class
     assert.equal(getCategoryFromUrl('/blog/2026/the-art-of-content-curation/'), 'Blog');
 
     const src = fs.readFileSync(path.join(process.cwd(), 'src/components/ui/SearchResults.tsx'), 'utf8');
-    // AI results must not use dangerouslySetInnerHTML
-    assert.equal(src.includes('highlightQueryText'), false);
-    const parts = splitHighlightParts('<script>alert(1)</script> hello world', 'hello');
-    assert.deepEqual(parts, [
-        { text: '<script>alert(1)</script> ', match: false },
-        { text: 'hello', match: true },
-        { text: ' world', match: false },
-    ]);
+    assert.ok(src.includes('window.pagefind'));
+    assert.equal(src.includes('/mcp/search'), false);
+    assert.equal(src.includes('AI Intel'), false);
 });
 
 test('Fixed Bug 11: parseCoordinateStr rejects out-of-range lat/lon and Pagefind indexes traces, projects, and gallery', () => {
@@ -583,7 +582,7 @@ test('Fixed Bug 16: resolveAreaId prevents homonym hijacking (Sanya, China != Fr
     }
 });
 
-test('Fixed Bug 17: AI search indexes and serves only blog posts and pages (about), excluding projects and traces', async () => {
+test('Fixed Bug 17: MCP vector search indexes and serves only blog posts and pages (about), excluding projects and traces', async () => {
     // 1. MCP_CONFIG only exposes blog and pages
     assert.deepEqual(Object.keys(MCP_CONFIG.build.inputs).sort(), ['blogDir', 'pagesDir']);
     assert.deepEqual(Object.values(MCP_CONFIG.build.namespaces).sort(), ['blog', 'pages']);
@@ -786,173 +785,94 @@ test('Fixed Bug 17: AI search indexes and serves only blog posts and pages (abou
         result: { content: { text: string }[] };
     };
     assert.deepEqual(JSON.parse(projectScopeJson.result.content[0].text), { results: [] });
-
-    // 5. Frontend filterAiSearchResults drops projects and traces defensively
-    const filteredUi = filterAiSearchResults([
-        {
-            chunk_id: 'p-0',
-            score: 0.9,
-            metadata: {
-                doc_id: 'tingecedais',
-                url: '/raw/projects/tingecedais.md',
-                canonical_url: '/projects#tingecedais',
-                namespace: 'projects',
-                text: 'p',
-            },
-        },
-        {
-            chunk_id: 't-0',
-            score: 0.85,
-            metadata: {
-                doc_id: '2025/tokyo-04',
-                url: '/raw/traces/2025/tokyo-04.md',
-                canonical_url: '/traces/2025/tokyo-04',
-                namespace: 'traces',
-                text: 't',
-            },
-        },
-        {
-            chunk_id: 'b-0',
-            score: 0.8,
-            metadata: {
-                doc_id: '2026/china-macro',
-                url: '/raw/blog/2026/china-macro.md',
-                canonical_url: '/blog/2026/china-macro',
-                namespace: 'blog',
-                text: 'b',
-            },
-        },
-        {
-            chunk_id: 'a-0',
-            score: 0.75,
-            metadata: {
-                doc_id: 'about',
-                url: '/raw/pages/about.md',
-                canonical_url: '/about',
-                namespace: 'pages',
-                text: 'a',
-            },
-        },
-    ]);
-    assert.deepEqual(
-        filteredUi.map((r) => r.chunk_id),
-        ['b-0', 'a-0'],
-    );
 });
 
-test('Fixed Bug 18: AI search parses Context metadata, groups fragments by document, and supports scope/score filtering', async () => {
-    // 1. parseAiChunkText extracts title + section and removes raw Context/Markdown clutter
-    const parsedBlog = parseAiChunkText(
-        'Context: [2026年中国一季度宏观经济数据拆解] > [固定资产投资]\n\n## 固定资产投资\n\n![](https://image.ceda.is/x.avif)\n\n在全国**固定资产投资**微增 [1.7%](https://example.com) 的背景下。',
-        '2026/china-q1-2026-macroeconomic-data-analysis',
-    );
-    assert.equal(parsedBlog.title, '2026年中国一季度宏观经济数据拆解');
-    assert.equal(parsedBlog.section, '固定资产投资');
-    assert.equal(parsedBlog.excerpt, '在全国固定资产投资微增 1.7% 的背景下。');
+test('Fixed Bug 18: Frontend search is decoupled from AI/Vectorize while MCP retains vector search', () => {
+    const searchUiSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ui/SearchResults.tsx'), 'utf8');
+    assert.equal(searchUiSrc.includes('/mcp/search'), false);
+    assert.equal(searchUiSrc.includes('AI Intel'), false);
+    assert.equal(searchUiSrc.includes('ai-search'), false);
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'src/utils/ai-search.ts')), false);
 
-    const parsedIntro = parseAiChunkText('Context: [About] > [Intro]\n\n---\n\nCore statement.', 'about');
-    assert.equal(parsedIntro.title, 'About');
-    assert.equal(parsedIntro.section, null);
-    assert.equal(parsedIntro.excerpt, 'Core statement.');
+    const workerSrc = fs.readFileSync(path.join(process.cwd(), 'workers/index.ts'), 'utf8');
+    assert.ok(workerSrc.includes('performVectorSearch'));
+    assert.ok(workerSrc.includes('env.VECTORIZE.query'));
+});
 
-    const parsedFallback = parseAiChunkText('Plain snippet without context header.', '2026/my-post-slug');
-    assert.equal(parsedFallback.title, 'my post slug');
-    assert.equal(parsedFallback.section, null);
-    assert.equal(parsedFallback.excerpt, 'Plain snippet without context header.');
+test('Fixed Bug 20: Keyword search inherits editorial cards, groups sub_results, filters scopes, and ignores blog/trace UI chrome', () => {
+    assert.equal(resolveSearchScope('/blog/2026/macro/').scope, 'blog');
+    assert.equal(resolveSearchScope('/traces/2025/tokyo-04/').scope, 'traces');
+    assert.equal(resolveSearchScope('/gallery/2025/album/').scope, 'gallery');
+    assert.equal(resolveSearchScope('/projects/').scope, 'projects');
+    assert.equal(resolveSearchScope('/about/').scope, 'about');
 
-    // 2. groupAiResultsByDocument consolidates multi-chunk hits per document and drops projects/traces
-    const grouped = groupAiResultsByDocument([
+    assert.equal(extractYearFromResult('/blog/2026/macro/'), '2026');
+    assert.equal(extractYearFromResult('/about/', '2025'), '2025');
+    assert.equal(extractYearFromResult('/about/', 'invalid'), null);
+
+    // Deduplicates identical excerpts and drops redundant doc title section header
+    const fragments = buildKeywordFragments({
+        url: '/blog/2026/macro/',
+        meta: { title: '宏观数据拆解' },
+        excerpt: 'fallback',
+        sub_results: [
+            { title: '宏观数据拆解', url: '/blog/2026/macro/', excerpt: '开篇 <mark>中国</mark> 数据。' },
+            { title: '固定资产投资', url: '/blog/2026/macro/#fixed', excerpt: '固定资产 <mark>投资</mark>。' },
+            { title: '固定资产投资', url: '/blog/2026/macro/#fixed', excerpt: '固定资产 <mark>投资</mark>。' },
+        ],
+    });
+    assert.equal(fragments.length, 2);
+    assert.equal(fragments[0].section, null);
+    assert.equal(fragments[1].section, '固定资产投资');
+    assert.equal(fragments[1].url, '/blog/2026/macro/#fixed');
+
+    const normalized = normalizePagefindResults([
         {
-            chunk_id: '2026/china-macro-chunk-2',
-            score: 0.42,
-            metadata: {
-                doc_id: '2026/china-macro',
-                url: '/raw/blog/2026/china-macro.md',
-                canonical_url: '/blog/2026/china-macro',
-                namespace: 'blog',
-                text: 'Context: [2026年中国一季度宏观经济数据拆解] > [民间投资]\n\n民间投资同比下降。',
+            score: 4.0,
+            words: [10, 20],
+            data: {
+                url: '/blog/2026/macro/',
+                meta: { title: '宏观数据拆解', year: '2026' },
+                excerpt: '开篇',
+                sub_results: [{ title: '宏观数据拆解', url: '/blog/2026/macro/', excerpt: '开篇' }],
             },
         },
         {
-            chunk_id: 'tinge-chunk-0',
-            score: 0.99,
-            metadata: {
-                doc_id: 'tingecedais',
-                url: '/raw/projects/tingecedais.md',
-                canonical_url: '/projects#tingecedais',
-                namespace: 'projects',
-                text: 'Context: [Tinge] > [Intro]\n\nProject noise',
-            },
-        },
-        {
-            chunk_id: 'about-chunk-0',
-            score: 0.56,
-            metadata: {
-                doc_id: 'about',
-                url: '/raw/pages/about.md',
-                canonical_url: '/about',
-                namespace: 'pages',
-                text: 'Context: [About] > [Core principle]\n\n**I question why you say it.**',
-            },
-        },
-        {
-            chunk_id: '2026/china-macro-chunk-1',
-            score: 0.68,
-            metadata: {
-                doc_id: '2026/china-macro',
-                url: '/raw/blog/2026/china-macro.md',
-                canonical_url: '/blog/2026/china-macro',
-                namespace: 'blog',
-                text: 'Context: [2026年中国一季度宏观经济数据拆解] > [固定资产投资]\n\n政府投资提供增长稳定性。',
-            },
-        },
-        {
-            chunk_id: '2026/ai-fanatics-chunk-0',
-            score: 0.48,
-            metadata: {
-                doc_id: '2026/ai-fanatics',
-                url: '/raw/blog/2026/ai-fanatics.md',
-                canonical_url: '/blog/2026/ai-fanatics',
-                namespace: 'blog',
-                text: 'Context: [AI 的狂热信徒] > [Intro]\n\n基础设施折旧周期。',
+            score: 2.0,
+            words: [5, 8, 12],
+            data: {
+                url: '/traces/2025/tokyo-04/',
+                meta: { title: 'Tokyo Transit' },
+                excerpt: 'Tokyo notes',
+                sub_results: [
+                    { title: 'Intro', url: '/traces/2025/tokyo-04/', excerpt: 'Sub 1' },
+                    { title: 'Lines', url: '/traces/2025/tokyo-04/#lines', excerpt: 'Sub 2' },
+                ],
             },
         },
     ]);
+    assert.equal(normalized[0].relativeScore, 1);
+    assert.equal(normalized[0].matchCount, 2);
+    assert.equal(normalized[1].relativeScore, 0.5);
+    assert.equal(normalized[1].year, '2025');
 
-    assert.equal(grouped.length, 3);
-    assert.equal(grouped[0].title, '2026年中国一季度宏观经济数据拆解');
-    assert.equal(grouped[0].scopeLabel, 'Post');
-    assert.equal(grouped[0].year, '2026');
-    assert.equal(grouped[0].bestScore, 0.68);
+    const tracesOnly = filterKeywordDocuments(normalized, { scope: 'traces' });
     assert.deepEqual(
-        grouped[0].fragments.map((f) => f.section),
-        ['固定资产投资', '民间投资'],
-    );
-    assert.equal(grouped[1].scopeLabel, 'About');
-    assert.equal(grouped[1].year, null);
-
-    // 3. filterAiDocumentGroups handles scope, score threshold, and sort mode
-    const aboutOnly = filterAiDocumentGroups(grouped, { scope: 'about' });
-    assert.deepEqual(
-        aboutOnly.map((g) => g.docId),
-        ['about'],
+        tracesOnly.map((d) => d.scope),
+        ['traces'],
     );
 
-    const highOnly = filterAiDocumentGroups(grouped, { minScore: 0.5 });
-    assert.deepEqual(
-        highOnly.map((g) => g.docId),
-        ['2026/china-macro', 'about'],
-    );
-    assert.equal(highOnly[0].fragments.length, 1);
+    const byHits = filterKeywordDocuments(normalized, { sortBy: 'hits' });
+    assert.equal(byHits[0].url, '/traces/2025/tokyo-04/');
 
-    const sortedByHits = filterAiDocumentGroups(grouped, { sortBy: 'fragments' });
-    assert.equal(sortedByHits[0].docId, '2026/china-macro');
-    assert.equal(sortedByHits[0].fragments.length, 2);
-
-    // 4. SearchResults UI no longer renders 'Fragment from Content' boilerplate
-    const searchUiSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ui/SearchResults.tsx'), 'utf8');
-    assert.equal(searchUiSrc.includes('Fragment from Content'), false);
-    assert.ok(searchUiSrc.includes('groupAiResultsByDocument'));
+    // Verify Pagefind ignores UI chrome in built blog & trace HTML when dist/ exists
+    const builtBlog = path.join(process.cwd(), 'dist/blog/2026/the-art-of-content-curation/index.html');
+    if (fs.existsSync(builtBlog)) {
+        const html = fs.readFileSync(builtBlog, 'utf8');
+        assert.ok(html.includes('data-pagefind-body'));
+        assert.ok(html.includes('data-pagefind-ignore'));
+        assert.match(html, /data-pagefind-meta="year:\d{4}"/);
+    }
 });
 
 test('Fixed Bug 19: buildIndex re-embeds v1 legacy hashes without deleting active chunks and only deletes shrunk trailing chunks', async () => {

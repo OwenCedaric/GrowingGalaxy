@@ -86,13 +86,18 @@ const blogCopyright = {
         aria-hidden="true"
         class="fixed top-0 left-0 right-0 h-[2px] z-50 pointer-events-none origin-left bg-black/75 dark:bg-white/80 scale-x-0 transition-transform duration-75"
     />
-    <article id="blog-article" class="max-w-3xl mx-auto pt-4 md:pt-6 relative" data-pagefind-body>
+    <article
+        id="blog-article"
+        class="max-w-3xl mx-auto pt-4 md:pt-6 relative"
+        data-pagefind-body
+        data-pagefind-meta={`year:${entry.data.pubDate.getUTCFullYear()}`}
+    >
         <TableOfContents headings={headings} markdownUrl={`/blog/${entry.id}.md`} />
 
         {/* Content Area */}
         <div class="w-full">
             <header class="mb-10 md:mb-12 text-left">
-                <div class="flex justify-end mb-4 xl:hidden">
+                <div class="flex justify-end mb-4 xl:hidden" data-pagefind-ignore>
                     <a
                         href={`/blog/${entry.id}.md`}
                         class="text-[11px] sm:text-xs font-mono text-secondary-text dark:text-zinc-400 hover:text-primary-text dark:hover:text-white transition-colors"
@@ -117,7 +122,10 @@ const blogCopyright = {
                     <p class="text-sm sm:text-base text-secondary-text dark:text-zinc-300 leading-relaxed">
                         {entry.data.description}
                     </p>
-                    <div class="flex items-center justify-between text-[11px] sm:text-xs font-mono text-secondary-text dark:text-zinc-400 mt-4">
+                    <div
+                        class="flex items-center justify-between text-[11px] sm:text-xs font-mono text-secondary-text dark:text-zinc-400 mt-4"
+                        data-pagefind-ignore
+                    >
                         <span>
                             {entry.data.pubDate.toLocaleDateString('en-US', {
                                 year: 'numeric',
@@ -166,7 +174,10 @@ const blogCopyright = {
 
                 {/* Copyright Declaration (Pure Typography Minimalist) */}
                 {blogCopyright.enabled && (
-                    <div class="mt-20 pt-8 border-t border-black/10 dark:border-white/10 not-prose">
+                    <div
+                        class="mt-20 pt-8 border-t border-black/10 dark:border-white/10 not-prose"
+                        data-pagefind-ignore
+                    >
                         <div class="flex flex-col md:flex-row justify-between items-start gap-6 md:gap-10">
                             <div class="flex flex-col gap-3">
                                 <span class="text-[11px] font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400">
@@ -205,7 +216,7 @@ const blogCopyright = {
             </ArticleAnimate>
 
             {/* Footer / Signature */}
-            <footer class="mt-16 pt-12 border-t border-black/5 dark:border-white/5 space-y-12">
+            <footer class="mt-16 pt-12 border-t border-black/5 dark:border-white/5 space-y-12" data-pagefind-ignore>
                 {/* Navigation Links */}
                 <div class="flex flex-col sm:flex-row justify-between gap-6">
                     <div class="flex-1 text-left">

@@ -157,14 +157,20 @@ function getProjectSubtitle(entry: ProjectEntry['data']) {
                 ))}
 
                 {page.data.length === 0 && (
-                    <div class="text-secondary-text py-12 px-4 border border-dashed border-black/10 dark:border-white/10 rounded-xl text-center">
+                    <div
+                        class="text-secondary-text py-12 px-4 border border-dashed border-black/10 dark:border-white/10 rounded-xl text-center"
+                        data-pagefind-ignore
+                    >
                         <p class="text-xs sm:text-sm font-mono opacity-70">// NO ACTIVE PROJECTS REGISTERED</p>
                     </div>
                 )}
 
                 <!-- Pagination Navigation -->
                 {page.lastPage > 1 && (
-                    <div class="flex justify-between items-center mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-black/10 dark:border-white/10 text-secondary-text dark:text-zinc-300">
+                    <div
+                        class="flex justify-between items-center mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-black/10 dark:border-white/10 text-secondary-text dark:text-zinc-300"
+                        data-pagefind-ignore
+                    >
                         {page.url.prev ? (
                             <a
                                 href={page.url.prev}

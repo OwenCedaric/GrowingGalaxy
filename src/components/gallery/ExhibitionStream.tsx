@@ -64,7 +64,7 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
     return (
         <div className="w-full flex flex-col">
             {/* Top Navigation Bar: Back Link on Left, Mode Switcher on Right */}
-            <div className="flex items-center justify-between mb-8 sm:mb-12">
+            <div className="flex items-center justify-between mb-8 sm:mb-12" data-pagefind-ignore>
                 <a
                     href="/gallery"
                     className="inline-flex items-center gap-2 text-xs font-mono tracking-wider text-secondary-text/70 hover:text-primary-text transition-colors duration-200 group"
@@ -116,7 +116,10 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                 >
                     {photo.name}
                 </h1>
-                <div className="flex items-center gap-2.5 text-xs sm:text-[13px] font-mono text-secondary-text/65 flex-wrap">
+                <div
+                    className="flex items-center gap-2.5 text-xs sm:text-[13px] font-mono text-secondary-text/65 flex-wrap"
+                    data-pagefind-ignore
+                >
                     {photo.date && <span>{photo.date}</span>}
                     {photo.date && <span>·</span>}
                     <span>

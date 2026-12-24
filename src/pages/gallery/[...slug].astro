@@ -78,7 +78,11 @@ const imageSchemas = photo.images.map((image, index) => ({
         <script type="application/ld+json" is:inline set:html={JSON.stringify(schema)} />
     ))}
 
-    <div class="max-w-6xl mx-auto w-full pt-2 sm:pt-4 pb-28 font-sans px-4 sm:px-6 md:px-8" data-pagefind-body>
+    <div
+        class="max-w-6xl mx-auto w-full pt-2 sm:pt-4 pb-28 font-sans px-4 sm:px-6 md:px-8"
+        data-pagefind-body
+        data-pagefind-meta={/^(20\d{2})/.test(photo.date) ? `year:${photo.date.slice(0, 4)}` : undefined}
+    >
         <!-- Magazine / Editorial Spread Stream (Pure photography, zero text clutter) -->
         <IslandErrorBoundary client:load>
             <ExhibitionStream client:load photo={photo} />
@@ -88,6 +92,7 @@ const imageSchemas = photo.images.map((image, index) => ({
         <footer class="mt-28 sm:mt-40 pt-10 border-t border-black/5 dark:border-white/5 flex items-center justify-between text-xs text-secondary-text dark:text-zinc-400 font-mono">
             <a
                 href="/gallery"
+                data-pagefind-ignore
                 class="inline-flex items-center gap-1.5 hover:text-primary-text dark:hover:text-white transition-colors"
             >
                 <RiArrowLeftLine className="w-3.5 h-3.5" />

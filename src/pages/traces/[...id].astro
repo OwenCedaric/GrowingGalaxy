@@ -60,9 +60,13 @@ const { Content } = await render(trace);
     <article
         class="font-sans relative z-10 pt-1 sm:pt-2 md:pt-4 pb-24 max-w-6xl mx-auto w-full flex flex-col md:flex-row gap-8 md:gap-12 lg:gap-16 items-start"
         data-pagefind-body
+        data-pagefind-meta={/^\d{4}/.test(trace.data.date) ? `year:${trace.data.date.slice(0, 4)}` : undefined}
     >
         {/* Left Column: Navigation & Telemetry Docket (Comfortable width, zero line-wrapping) */}
-        <aside class="w-full md:w-48 lg:w-52 xl:w-56 flex-shrink-0 flex flex-col md:sticky md:top-36 md:self-start">
+        <aside
+            class="w-full md:w-48 lg:w-52 xl:w-56 flex-shrink-0 flex flex-col md:sticky md:top-36 md:self-start"
+            data-pagefind-ignore
+        >
             <a
                 href={`/traces?year=${trace.id.split('/')[0]}&id=${trace.id}`}
                 class="inline-flex items-center gap-2 text-xs font-mono tracking-widest text-secondary-text dark:text-zinc-300 hover:text-primary-text dark:hover:text-white transition-all duration-300 uppercase opacity-85 dark:opacity-100 group"
@@ -131,7 +135,10 @@ const { Content } = await render(trace);
             </header>
 
             {/* Mobile Metadata (Hidden on Desktop) */}
-            <div class="block md:hidden mb-8 pb-4 border-b border-black/5 dark:border-white/10 font-mono text-[11px] text-secondary-text dark:text-zinc-300">
+            <div
+                class="block md:hidden mb-8 pb-4 border-b border-black/5 dark:border-white/10 font-mono text-[11px] text-secondary-text dark:text-zinc-300"
+                data-pagefind-ignore
+            >
                 <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2">
                     <span>{trace.data.date}</span>
                     <span class="text-secondary-text/40 dark:text-zinc-500">/</span>
@@ -164,7 +171,10 @@ const { Content } = await render(trace);
             )}
 
             {/* Colophon / End of Log */}
-            <div class="mt-16 sm:mt-20 pt-6 border-t border-black/5 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-secondary-text/75 dark:text-zinc-400 uppercase tracking-widest">
+            <div
+                class="mt-16 sm:mt-20 pt-6 border-t border-black/5 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-secondary-text/75 dark:text-zinc-400 uppercase tracking-widest"
+                data-pagefind-ignore
+            >
                 <span>LOG_STATUS // ARCHIVED</span>
                 <span class="text-[10px] text-secondary-text/65 dark:text-zinc-400">MAP DATA // © OPENSTREETMAP</span>
                 <span>// EOF</span>

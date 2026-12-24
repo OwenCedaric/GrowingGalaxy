@@ -15,7 +15,10 @@ import { RiArrowDownSLine, RiArrowUpLine, RiListUnordered, RiSketching } from '@
 
 {variant === 'mobile' ? (
     filteredHeadings.length > 0 && (
-        <details class="toc-mobile xl:hidden mb-8 rounded-xl border border-black/[0.08] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.025] px-4 py-3 group/toc">
+        <details
+            data-pagefind-ignore
+            class="toc-mobile xl:hidden mb-8 rounded-xl border border-black/[0.08] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.025] px-4 py-3 group/toc"
+        >
             <summary class="flex items-center justify-between cursor-pointer list-none select-none text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-300">
                 <span class="inline-flex items-center gap-2">
                     <RiListUnordered className="w-3.5 h-3.5" />
@@ -38,7 +41,7 @@ import { RiArrowDownSLine, RiArrowUpLine, RiListUnordered, RiSketching } from '@
         </details>
     )
 ) : (
-    <nav class="toc-container" aria-label="Table of Contents">
+    <nav class="toc-container" aria-label="Table of Contents" data-pagefind-ignore>
         <div class="toc-sticky-wrapper">
             {markdownUrl && (
                 <div
