@@ -3,7 +3,10 @@
 > An ultra-minimalist digital garden, photography exhibition, and field journal theme built for [Astro](https://astro.build/).
 
 [![Built with Astro](https://astro.badg.es/v2/built-with-astro/tiny.svg)](https://astro.build)
+[![Astro Themes](https://img.shields.io/badge/Astro%20Themes-Growing%20Galaxy-BC52EE?logo=astro&logoColor=white)](https://astro.build/themes/details/growing-galaxy/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+
+[English](./README.md) | [简体中文](./README_zh.md) | [Astro Theme Directory](https://astro.build/themes/details/growing-galaxy/)
 
 ---
 

@@ -3,9 +3,10 @@
 > 专为 [Astro](https://astro.build/) 打造的超极简数字花园、摄影展厅与足迹探索主题。
 
 [![Built with Astro](https://astro.badg.es/v2/built-with-astro/tiny.svg)](https://astro.build)
+[![Astro Themes](https://img.shields.io/badge/Astro%20Themes-Growing%20Galaxy-BC52EE?logo=astro&logoColor=white)](https://astro.build/themes/details/growing-galaxy/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-[English](./README.md) | [简体中文](./README_zh.md)
+[English](./README.md) | [简体中文](./README_zh.md) | [Astro 主题商店](https://astro.build/themes/details/growing-galaxy/)
 
 ---
 
