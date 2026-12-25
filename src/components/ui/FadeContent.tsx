@@ -33,42 +33,60 @@ export default function FadeContent({
         const el = ref.current;
         if (!el) return;
 
-        const startPct = (1 - threshold) * 100;
-        const getSeconds = (val: number) => (typeof val === 'number' && val > 10 ? val / 1000 : val);
+        const mm = gsap.matchMedia();
 
-        gsap.set(el, {
-            autoAlpha: initialOpacity,
-            filter: blur ? 'blur(10px)' : 'blur(0px)',
-            y: 20,
-            willChange: 'opacity, filter, transform',
+        mm.add('(prefers-reduced-motion: reduce)', () => {
+            gsap.set(el, {
+                autoAlpha: 1,
+                filter: 'none',
+                y: 0,
+                clearProps: 'willChange',
+            });
         });
 
-        const tl = gsap.timeline({
-            paused: true,
-            delay: getSeconds(delay),
-        });
+        mm.add('(prefers-reduced-motion: no-preference)', () => {
+            const startPct = (1 - threshold) * 100;
+            const getSeconds = (val: number) => (typeof val === 'number' && val > 10 ? val / 1000 : val);
 
-        tl.to(el, {
-            autoAlpha: 1,
-            filter: 'blur(0px)',
-            y: 0,
-            duration: getSeconds(duration),
-            ease,
-        });
+            gsap.set(el, {
+                autoAlpha: initialOpacity,
+                filter: blur ? 'blur(10px)' : 'blur(0px)',
+                y: 20,
+                willChange: 'opacity, filter, transform',
+            });
 
-        const st = ScrollTrigger.create({
-            trigger: el,
-            start: `top ${startPct}%`,
-            onEnter: () => tl.play(),
-            onLeave: () => tl.reverse(),
-            onEnterBack: () => tl.play(),
-            onLeaveBack: () => tl.reverse(),
+            const tl = gsap.timeline({
+                paused: true,
+                delay: getSeconds(delay),
+                onComplete: () => {
+                    gsap.set(el, { clearProps: 'willChange,transform,filter' });
+                },
+            });
+
+            tl.to(el, {
+                autoAlpha: 1,
+                filter: 'blur(0px)',
+                y: 0,
+                duration: getSeconds(duration),
+                ease,
+            });
+
+            const st = ScrollTrigger.create({
+                trigger: el,
+                start: `top ${startPct}%`,
+                once: true,
+                onEnter: () => tl.play(),
+            });
+
+            return () => {
+                st.kill();
+                tl.kill();
+                gsap.killTweensOf(el);
+            };
         });
 
         return () => {
-            st.kill();
-            tl.kill();
-            gsap.killTweensOf(el);
+            mm.revert();
         };
     }, [blur, duration, ease, delay, threshold, initialOpacity]);
 

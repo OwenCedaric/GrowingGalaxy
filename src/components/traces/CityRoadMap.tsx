@@ -8,49 +8,45 @@ interface CityRoadMapProps {
     className?: string;
 }
 
-export default function CityRoadMap({
-    siteName,
-    coordinates = '',
-    className = ''
-}: CityRoadMapProps) {
+export default function CityRoadMap({ siteName, coordinates = '', className = '' }: CityRoadMapProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
-    const [network, setNetwork] = useState<RoadNetwork | null>(null);
-    const [isDrawn, setIsDrawn] = useState<boolean>(false);
-    const [failed, setFailed] = useState<boolean>(false);
+    const [retryNonce, setRetryNonce] = useState(0);
+    const requestKey = `${siteName ?? ''}|${coordinates}|${retryNonce}`;
+    const [loadState, setLoadState] = useState<{
+        key: string;
+        network: RoadNetwork | null;
+        failed: boolean;
+    }>({ key: '', network: null, failed: false });
+    const [drawnNetwork, setDrawnNetwork] = useState<RoadNetwork | null>(null);
+
+    const network = siteName && loadState.key === requestKey ? loadState.network : null;
+    const failed = !siteName || (loadState.key === requestKey && loadState.failed);
+    const isDrawn = Boolean(network && drawnNetwork === network);
 
     useEffect(() => {
+        if (!siteName) return;
         let active = true;
 
-        if (!siteName) {
-            setNetwork(null);
-            setIsDrawn(false);
-            setFailed(true);
-            return;
-        }
-
-        setIsDrawn(false);
-        setFailed(false);
-
         getRoadNetwork(siteName, coordinates)
-            .then(net => {
+            .then((net) => {
                 if (!active) return;
                 if (net && net.ways.length > 0) {
-                    setNetwork(net);
+                    setLoadState({ key: requestKey, network: net, failed: false });
                 } else {
-                    setFailed(true);
+                    setLoadState({ key: requestKey, network: null, failed: true });
                 }
             })
-            .catch(err => {
+            .catch((err) => {
                 if (!active) return;
                 console.warn('[CityRoadMap] Failed to load road network:', err);
-                setFailed(true);
+                setLoadState({ key: requestKey, network: null, failed: true });
             });
 
         return () => {
             active = false;
         };
-    }, [siteName, coordinates]);
+    }, [requestKey, siteName, coordinates]);
 
     // Render roads on canvas whenever network, resize, or theme changes
     useEffect(() => {
@@ -64,9 +60,9 @@ export default function CityRoadMap({
             renderRoadsOnCanvas({
                 canvas,
                 network,
-                isDark: checkDark()
+                isDark: checkDark(),
             });
-            setIsDrawn(true);
+            setDrawnNetwork(network);
         };
 
         // Render on next animation frame to ensure container bounds are calculated
@@ -86,7 +82,7 @@ export default function CityRoadMap({
         });
         mutationObserver.observe(document.documentElement, {
             attributes: true,
-            attributeFilter: ['class']
+            attributeFilter: ['class'],
         });
 
         return () => {
@@ -108,12 +104,22 @@ export default function CityRoadMap({
 
             {/* Coordinate Docket Label */}
             {coordinates && (
-                <div className="absolute bottom-3 left-3 text-[9px] font-mono uppercase tracking-widest text-black/60 dark:text-zinc-400 pointer-events-none leading-none select-none">
-                    <span className="opacity-50">SYS_LOC //</span> {siteName ? `${siteName.toUpperCase()} — ` : ''}{coordinates}
+                <div className="absolute bottom-3 left-3 text-[9px] font-mono uppercase tracking-widest text-black/65 dark:text-zinc-400 pointer-events-none leading-none select-none flex items-center gap-2">
+                    <span>
+                        <span className="opacity-65">SYS_LOC //</span> {siteName ? `${siteName.toUpperCase()} — ` : ''}
+                        {coordinates}
+                    </span>
                     {!isDrawn && !failed && (
-                        <span className="ml-2 animate-pulse text-[8px] opacity-70">
-                            [SYNCING_ROADS...]
-                        </span>
+                        <span className="animate-pulse text-[8px] opacity-80">[SYNCING_ROADS...]</span>
+                    )}
+                    {failed && siteName && (
+                        <button
+                            type="button"
+                            onClick={() => setRetryNonce((n) => n + 1)}
+                            className="pointer-events-auto cursor-pointer text-[8px] underline underline-offset-2 opacity-80 hover:opacity-100"
+                        >
+                            [ROADMAP_OFFLINE · RETRY]
+                        </button>
                     )}
                 </div>
             )}

@@ -13,38 +13,42 @@ export default function ArticleAnimate({ children, className = '' }: ArticleAnim
     const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (!containerRef.current) return;
+        const container = containerRef.current;
+        if (!container) return;
 
         // Select all text and media block-level elements
-        const elements = containerRef.current.querySelectorAll('p, h2, h3, h4, blockquote, ul, ol, img, pre');
+        const elements = container.querySelectorAll('p, h2, h3, h4, blockquote, ul, ol, img, pre');
+        if (!elements.length) return;
 
-        elements.forEach((el) => {
-            gsap.fromTo(el,
-                { autoAlpha: 0, y: 30 },
-                {
-                    autoAlpha: 1,
-                    y: 0,
-                    duration: 0.8,
-                    ease: 'power3.out',
-                    scrollTrigger: {
-                        trigger: el,
-                        start: 'top 85%',
-                        toggleActions: 'play none none reverse'
-                    }
-                }
-            );
+        const mm = gsap.matchMedia();
+
+        mm.add('(prefers-reduced-motion: reduce)', () => {
+            gsap.set(elements, { autoAlpha: 1, y: 0, clearProps: 'transform,opacity' });
         });
 
-        // Cleanup
+        mm.add('(prefers-reduced-motion: no-preference)', () => {
+            elements.forEach((el) => {
+                gsap.fromTo(
+                    el,
+                    { autoAlpha: 0, y: 20 },
+                    {
+                        autoAlpha: 1,
+                        y: 0,
+                        duration: 0.65,
+                        ease: 'power3.out',
+                        clearProps: 'transform',
+                        scrollTrigger: {
+                            trigger: el,
+                            start: 'top 90%',
+                            once: true,
+                        },
+                    },
+                );
+            });
+        });
+
         return () => {
-            elements.forEach(el => {
-                gsap.killTweensOf(el);
-            });
-            ScrollTrigger.getAll().forEach(t => {
-                if (elements.length > 0 && Array.from(elements).includes(t.trigger as Element)) {
-                    t.kill();
-                }
-            });
+            mm.revert();
         };
     }, []);
 

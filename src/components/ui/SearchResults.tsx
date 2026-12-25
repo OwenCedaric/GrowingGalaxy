@@ -1,167 +1,374 @@
-import { useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import SpotlightCard from "@/components/ui/SpotlightCard";
-import ScrollFloat from "@/components/ui/ScrollFloat";
-import FadeContent from "@/components/ui/FadeContent";
-import { RiFileSearchLine, RiSparkling2Line } from "@remixicon/react";
+import { useState, useEffect, useRef, useMemo, useSyncExternalStore, type SyntheticEvent } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import SpotlightCard from '@/components/ui/SpotlightCard';
+import FadeContent from '@/components/ui/FadeContent';
+import {
+    RiArrowDownSLine,
+    RiArrowRightUpLine,
+    RiArticleLine,
+    RiCloseLine,
+    RiCodeBoxLine,
+    RiCompass3Line,
+    RiFileTextLine,
+    RiImageLine,
+    RiSearchLine,
+} from '@remixicon/react';
+import {
+    filterKeywordDocuments,
+    normalizePagefindResults,
+    resolveSearchScope,
+    type PagefindResultData,
+    type RawPagefindHit,
+    type SearchScope,
+    type SearchScopeFilter,
+    type SearchSortMode,
+} from '@/utils/keyword-search';
 
-interface PagefindResult {
+interface PagefindSearchHit {
+    score?: number;
+    words?: number[];
+    data(): Promise<PagefindResultData>;
+}
+
+interface PagefindModule {
+    search(query: string): Promise<{ results: PagefindSearchHit[] }>;
+}
+
+declare global {
+    interface Window {
+        pagefind?: PagefindModule;
+    }
+}
+
+const SEARCH_URL_EVENT = 'search-url-change';
+const KEYWORD_FETCH_LIMIT = 12;
+const HIGH_MATCH_RATIO = 0.7;
+
+const subscribeSearchUrl = (onStoreChange: () => void) => {
+    document.addEventListener('astro:page-load', onStoreChange);
+    window.addEventListener('popstate', onStoreChange);
+    window.addEventListener(SEARCH_URL_EVENT, onStoreChange);
+    return () => {
+        document.removeEventListener('astro:page-load', onStoreChange);
+        window.removeEventListener('popstate', onStoreChange);
+        window.removeEventListener(SEARCH_URL_EVENT, onStoreChange);
+    };
+};
+
+const getSearchUrlSnapshot = () => window.location.search;
+const getSearchUrlServerSnapshot = () => '';
+
+export interface SearchRecentEntry {
+    title: string;
     url: string;
-    meta: {
-        title: string;
-    };
-    excerpt: string;
+    date: string;
 }
 
-interface McpResult {
-    chunk_id: string;
-    score: number;
-    metadata: {
-        doc_id: string;
-        url: string;
-        canonical_url: string;
-        namespace: string;
-        text: string;
-    };
+interface SearchResultsProps {
+    suggestedTags?: string[];
+    recentPosts?: SearchRecentEntry[];
 }
 
-export default function SearchResults() {
-    const [query, setQuery] = useState("");
-    const [activeTab, setActiveTab] = useState<"keyword" | "ai">("keyword");
+export function parseSearchParams(search: string): { query: string } {
+    const params = new URLSearchParams(search);
+    const query = params.get('q') || '';
+    return { query };
+}
 
-    // Keyword Search State
-    const [keywordResults, setKeywordResults] = useState<PagefindResult[]>([]);
-    const [isKeywordLoading, setIsKeywordLoading] = useState(false);
+export function getCategoryFromUrl(url: string): string {
+    return resolveSearchScope(url).label;
+}
 
-    const [aiResults, setAiResults] = useState<McpResult[]>([]);
-    const [isAiLoading, setIsAiLoading] = useState(false);
-    const [hasSearchedAi, setHasSearchedAi] = useState(false);
+function getScopeIcon(scope: SearchScope) {
+    switch (scope) {
+        case 'blog':
+            return RiArticleLine;
+        case 'traces':
+            return RiCompass3Line;
+        case 'gallery':
+            return RiImageLine;
+        case 'projects':
+            return RiCodeBoxLine;
+        default:
+            return RiFileTextLine;
+    }
+}
 
-    // Initial Search Effect
+export default function SearchResults({ suggestedTags = [], recentPosts = [] }: SearchResultsProps) {
+    const searchString = useSyncExternalStore(subscribeSearchUrl, getSearchUrlSnapshot, getSearchUrlServerSnapshot);
+    const { query } = parseSearchParams(searchString);
+    const trimmedQuery = query.trim();
+    const [draftInput, setDraftInput] = useState<string | null>(null);
+    const displayInput = draftInput ?? query;
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    const [filterState, setFilterState] = useState<{
+        query: string;
+        scope: SearchScopeFilter;
+        sortBy: SearchSortMode;
+    }>({ query: '', scope: 'all', sortBy: 'relevance' });
+
+    const [expandedState, setExpandedState] = useState<{
+        query: string;
+        map: Record<string, boolean>;
+    }>({ query: '', map: {} });
+
+    const scopeFilter: SearchScopeFilter = filterState.query === trimmedQuery ? filterState.scope : 'all';
+    const sortMode: SearchSortMode = filterState.query === trimmedQuery ? filterState.sortBy : 'relevance';
+    const expandedDocs = expandedState.query === trimmedQuery ? expandedState.map : {};
+
+    const updateFilter = (patch: Partial<{ scope: SearchScopeFilter; sortBy: SearchSortMode }>) => {
+        setFilterState((prev) => {
+            const base =
+                prev.query === trimmedQuery
+                    ? prev
+                    : { query: trimmedQuery, scope: 'all' as const, sortBy: 'relevance' as const };
+            return { ...base, ...patch, query: trimmedQuery };
+        });
+    };
+
+    const resetFilters = () => {
+        setFilterState({ query: trimmedQuery, scope: 'all', sortBy: 'relevance' });
+        setExpandedState({ query: trimmedQuery, map: {} });
+    };
+
+    const updateUrlParams = (nextQuery: string) => {
+        if (typeof window === 'undefined') return;
+        const url = new URL(window.location.href);
+        const cleanQuery = nextQuery.trim();
+        if (cleanQuery) url.searchParams.set('q', cleanQuery);
+        else url.searchParams.delete('q');
+        url.searchParams.delete('mode');
+        window.history.replaceState({}, '', url);
+        window.dispatchEvent(new CustomEvent(SEARCH_URL_EVENT));
+    };
+
+    const handleSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        setDraftInput(null);
+        resetFilters();
+        updateUrlParams(displayInput);
+    };
+
+    const handleTagClick = (tag: string) => {
+        setDraftInput(null);
+        resetFilters();
+        updateUrlParams(tag);
+    };
+
+    const [keywordState, setKeywordState] = useState<{
+        query: string;
+        hits: RawPagefindHit[];
+    }>({ query: '', hits: [] });
+
+    const isReady = Boolean(trimmedQuery) && keywordState.query === trimmedQuery;
+    const isLoading = Boolean(trimmedQuery) && !isReady;
+
+    // Perform Keyword Search (Pagefind) asynchronously without synchronous setState in effect
     useEffect(() => {
-        const urlParams = new URLSearchParams(window.location.search);
-        const q = urlParams.get("q") || "";
-        setQuery(q);
-        if (q.trim()) {
-            performKeywordSearch(q);
-        }
-    }, []);
+        if (!trimmedQuery) return;
+        let cancelled = false;
 
-    // Reset AI search state when query changes
-    useEffect(() => {
-        setHasSearchedAi(false);
-        setAiResults([]);
-    }, [query]);
-
-    // Perform Keyword Search (Pagefind)
-    const performKeywordSearch = async (q: string) => {
-        if (!q.trim()) return;
-        setIsKeywordLoading(true);
-        try {
-            // @ts-ignore
-            if (typeof window.pagefind === "undefined") {
-                const path = "/pagefind/pagefind.js";
-                // @ts-ignore
-                window.pagefind = await import(/* @vite-ignore */ path);
+        (async () => {
+            try {
+                if (typeof window.pagefind === 'undefined') {
+                    const path = '/pagefind/pagefind.js';
+                    window.pagefind = (await import(/* @vite-ignore */ path)) as PagefindModule;
+                }
+                const search = await window.pagefind.search(trimmedQuery);
+                const topResults = search.results.slice(0, KEYWORD_FETCH_LIMIT);
+                const hits = await Promise.all(
+                    topResults.map(async (r) => ({
+                        score: r.score,
+                        words: r.words,
+                        data: await r.data(),
+                    })),
+                );
+                if (!cancelled) {
+                    setKeywordState({ query: trimmedQuery, hits });
+                }
+            } catch (e) {
+                console.error('Pagefind error:', e);
+                if (!cancelled) {
+                    setKeywordState({ query: trimmedQuery, hits: [] });
+                }
             }
-            // @ts-ignore
-            const search = await window.pagefind.search(q);
-            const resultsData = await Promise.all(search.results.map((r: any) => r.data()));
-            setKeywordResults(resultsData.slice(0, 5));
-        } catch (e) {
-            console.error("Pagefind error:", e);
-        } finally {
-            setIsKeywordLoading(false);
-        }
-    };
+        })();
 
-    // Perform AI Search (MCP)
-    const performAiSearch = useCallback(async (q: string) => {
-        if (!q.trim()) return;
-        setIsAiLoading(true);
-        setHasSearchedAi(true);
-        try {
-            const response = await fetch("/mcp/search", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ query: q, top_k: 5 })
-            });
-            if (response.ok) {
-                const data = await response.json() as { results: McpResult[] };
-                setAiResults(data.results ? data.results.slice(0, 5) : []);
+        return () => {
+            cancelled = true;
+        };
+    }, [trimmedQuery]);
+
+    const allDocs = useMemo(
+        () => (isReady ? normalizePagefindResults(keywordState.hits) : []),
+        [isReady, keywordState.hits],
+    );
+
+    const scopeCounts = useMemo(() => {
+        const counts = {
+            all: allDocs.length,
+            blog: 0,
+            traces: 0,
+            gallery: 0,
+            projects: 0,
+            about: 0,
+        };
+        for (const doc of allDocs) {
+            if (doc.scope in counts) {
+                counts[doc.scope as keyof typeof counts]++;
             }
-        } catch (e) {
-            console.error("AI Search error:", e);
-        } finally {
-            setIsAiLoading(false);
         }
-    }, []);
+        return counts;
+    }, [allDocs]);
 
-    // Handle Tab Switch
-    useEffect(() => {
-        if (activeTab === "ai" && !hasSearchedAi && !isAiLoading && query.trim()) {
-            performAiSearch(query);
+    const visibleDocs = useMemo(
+        () => filterKeywordDocuments(allDocs, { scope: scopeFilter, sortBy: sortMode }),
+        [allDocs, scopeFilter, sortMode],
+    );
+
+    const visibleFragmentCount = useMemo(
+        () => visibleDocs.reduce((sum, doc) => sum + doc.fragments.length, 0),
+        [visibleDocs],
+    );
+
+    const hasActiveFilter = scopeFilter !== 'all' || sortMode !== 'relevance';
+
+    const statusSummary = (() => {
+        if (!trimmedQuery) return 'Archive Ready';
+        if (isLoading) return 'Querying...';
+        if (allDocs.length === 0) return '0 matches';
+        const sectionNoun = visibleFragmentCount === 1 ? 'section' : 'sections';
+        if (scopeFilter !== 'all') {
+            return `${visibleDocs.length} / ${allDocs.length} sources · ${visibleFragmentCount} ${sectionNoun}`;
         }
-    }, [activeTab, query, hasSearchedAi, isAiLoading, performAiSearch]);
-
-    // Helper to determine the category based on URL
-    const getCategoryFromUrl = (url: string) => {
-        if (url.includes('/gallery/')) return 'Gallery';
-        const isBlog = url.includes('/blog/') || (!url.includes('/gallery/') && !url.includes('/about/'));
-        return isBlog ? 'Blog' : 'About';
-    };
-
-    // Helper to highlight query terms in plain text (for AI search results)
-    const highlightQueryText = (text: string, q: string) => {
-        if (!q.trim() || !text) return text;
-        const words = q.trim().split(/\s+/).filter(Boolean);
-        if (words.length === 0) return text;
-        const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-        const pattern = new RegExp(`(${escaped})`, 'gi');
-        return text.replace(pattern, '<mark>$1</mark>');
-    };
-
-    const currentResults = activeTab === "keyword" ? keywordResults : aiResults;
-    const isLoading = activeTab === "keyword" ? isKeywordLoading : isAiLoading;
+        return `${allDocs.length} ${allDocs.length === 1 ? 'source' : 'sources'} · ${visibleFragmentCount} ${sectionNoun}`;
+    })();
 
     return (
         <div className="w-full">
-            <header className="mb-12 md:mb-20">
-                <div className="flex items-center justify-between gap-4 mb-12">
+            <header className="mb-8 md:mb-10 space-y-6">
+                {/* Direct Search Bar */}
+                <form
+                    onSubmit={handleSubmit}
+                    className="flex items-center gap-3 pb-3 border-b border-black/15 dark:border-white/20 focus-within:border-black/60 dark:focus-within:border-white/70 transition-colors"
+                >
+                    <RiSearchLine className="w-4 h-4 text-secondary-text dark:text-zinc-400 shrink-0" />
+                    <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={displayInput}
+                        onChange={(e) => setDraftInput(e.target.value)}
+                        placeholder="Search essays, traces, notes..."
+                        aria-label="Search archive"
+                        className="flex-1 bg-transparent border-none outline-none font-sans text-lg sm:text-xl text-primary-text dark:text-white placeholder:text-secondary-text/60 dark:placeholder:text-zinc-500 min-w-0"
+                        autoComplete="off"
+                    />
+                    {displayInput && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setDraftInput('');
+                                resetFilters();
+                                updateUrlParams('');
+                                searchInputRef.current?.focus();
+                            }}
+                            aria-label="Clear search query"
+                            className="p-1 rounded-full text-secondary-text hover:text-primary-text dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
+                        >
+                            <RiCloseLine className="w-4 h-4" />
+                        </button>
+                    )}
+                    <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-full text-[11px] font-mono uppercase tracking-widest bg-primary-text text-canvas dark:bg-primary-text-dark dark:text-canvas-dark hover:opacity-85 transition-opacity cursor-pointer shrink-0"
+                    >
+                        Query
+                    </button>
+                </form>
+
+                <div className="flex items-center justify-between gap-4">
                     <FadeContent delay={100} duration={600}>
-                        <p className="text-secondary-text font-mono text-[10px] md:text-sm tracking-widest uppercase opacity-60 dark:opacity-80 whitespace-nowrap">
-                            {isLoading ? "Querying..." : `${currentResults.length} matches`}
+                        <p className="text-secondary-text dark:text-zinc-400 font-mono text-[10px] md:text-xs tracking-widest uppercase whitespace-nowrap tabular-nums">
+                            {statusSummary}
                         </p>
                     </FadeContent>
-
-                    {/* Tab Switcher */}
-                    <div className="flex p-1 bg-black/5 dark:bg-white/10 rounded-full backdrop-blur-md shrink-0 border border-black/5 dark:border-white/5">
-                        {[
-                            { id: "keyword", label: "Keyword", icon: RiFileSearchLine },
-                            { id: "ai", label: "AI Intel", icon: RiSparkling2Line }
-                        ].map((tab) => (
-                            <button
-                                key={tab.id}
-                                onClick={() => setActiveTab(tab.id as any)}
-                                className={`relative flex items-center gap-2 px-3 md:px-4 py-2 text-xs font-mono uppercase tracking-widest transition-all cursor-pointer ${activeTab === tab.id ? "text-primary-text" : "text-secondary-text opacity-50 hover:opacity-100 dark:opacity-60 dark:hover:opacity-100"
-                                    }`}
-                            >
-                                {activeTab === tab.id && (
-                                    <motion.div
-                                        layoutId="search-tab-bg"
-                                        className="absolute inset-0 bg-white dark:bg-white/15 rounded-full shadow-sm"
-                                        transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                                    />
-                                )}
-                                <tab.icon className={`w-3.5 h-3.5 relative z-10 ${activeTab === tab.id ? "text-accent dark:text-white" : ""}`} />
-                                <span className="relative z-10 hidden md:block">{tab.label}</span>
-                            </button>
-                        ))}
-                    </div>
                 </div>
+
+                {/* Editorial Scope Filter & Sort Toolbar */}
+                {trimmedQuery !== '' && !isLoading && allDocs.length > 0 && (
+                    <div className="pt-4 border-t border-black/[0.08] dark:border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        {/* Scope Filter Pills */}
+                        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter by source">
+                            {(
+                                [
+                                    { id: 'all', label: 'All', count: scopeCounts.all },
+                                    { id: 'blog', label: 'Blog', count: scopeCounts.blog },
+                                    { id: 'traces', label: 'Traces', count: scopeCounts.traces },
+                                    { id: 'gallery', label: 'Gallery', count: scopeCounts.gallery },
+                                    { id: 'projects', label: 'Projects', count: scopeCounts.projects },
+                                    { id: 'about', label: 'About', count: scopeCounts.about },
+                                ] as const
+                            ).map((scope) => {
+                                const isSelected = scopeFilter === scope.id;
+                                const isDisabled = scope.id !== 'all' && scope.count === 0;
+                                return (
+                                    <button
+                                        key={scope.id}
+                                        type="button"
+                                        disabled={isDisabled}
+                                        aria-pressed={isSelected}
+                                        onClick={() => updateFilter({ scope: scope.id })}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40 dark:focus-visible:ring-white/50 ${
+                                            isSelected
+                                                ? 'bg-primary-text text-canvas dark:bg-white dark:text-canvas-dark'
+                                                : 'bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:hover:bg-white/[0.14] text-secondary-text dark:text-zinc-300'
+                                        }`}
+                                    >
+                                        <span>{scope.label}</span>
+                                        <span
+                                            className={`tabular-nums ${
+                                                isSelected ? 'opacity-75' : 'text-secondary-text/75 dark:text-zinc-400'
+                                            }`}
+                                        >
+                                            {scope.count}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Sort & Reset Controls */}
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                                type="button"
+                                aria-pressed={sortMode === 'hits'}
+                                onClick={() =>
+                                    updateFilter({
+                                        sortBy: sortMode === 'relevance' ? 'hits' : 'relevance',
+                                    })
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono uppercase tracking-wider border border-black/10 dark:border-white/15 hover:border-black/25 dark:hover:border-white/30 text-secondary-text dark:text-zinc-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40 dark:focus-visible:ring-white/50"
+                                title="Toggle sort order"
+                            >
+                                <span>Sort: {sortMode === 'relevance' ? 'Match' : 'Hits'}</span>
+                            </button>
+
+                            {hasActiveFilter && (
+                                <button
+                                    type="button"
+                                    onClick={resetFilters}
+                                    className="px-2 py-1 text-[11px] font-mono uppercase tracking-wider text-secondary-text hover:text-primary-text dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
+                                >
+                                    Reset
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
             </header>
 
-            <div className="w-full pb-32">
+            <div className="w-full pb-28">
                 <AnimatePresence mode="wait">
                     {isLoading ? (
                         <motion.div
@@ -169,100 +376,235 @@ export default function SearchResults() {
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
-                            className="flex flex-col gap-24 w-full"
+                            className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.08] w-full"
                         >
-                            {[1, 2].map((i) => (
-                                <div key={i} className="w-full min-h-[300px] rounded-3xl p-6 md:p-8 animate-pulse bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5" />
+                            {[1, 2, 3].map((i) => (
+                                <div key={i} className="py-5 first:pt-2">
+                                    <div className="w-full h-24 rounded-xl animate-pulse bg-black/[0.03] dark:bg-white/[0.04]" />
+                                </div>
                             ))}
                         </motion.div>
-                    ) : query.trim() !== "" && currentResults.length > 0 ? (
+                    ) : trimmedQuery !== '' && allDocs.length > 0 ? (
                         <motion.div
-                            key={activeTab}
-                            initial={{ opacity: 0, y: 10 }}
+                            key="results"
+                            initial={{ opacity: 0, y: 8 }}
                             animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -10 }}
-                            transition={{ duration: 0.5 }}
-                            className="flex flex-col gap-24 w-full"
+                            exit={{ opacity: 0, y: -8 }}
+                            transition={{ duration: 0.3 }}
+                            className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.08] w-full"
                         >
-                            {activeTab === "keyword"
-                                ? (keywordResults as PagefindResult[]).map((r, index) => (
-                                    <FadeContent key={r.url} delay={index * 100} duration={800} className="w-full">
-                                        <SpotlightCard className="p-6 md:p-12 border border-black/5 dark:border-white/10">
-                                            <article className="flex flex-col gap-6 group relative z-10 w-full">
-                                                <div className="space-y-4">
-                                                    <a href={r.url} className="block group/link after:absolute after:inset-0 after:z-20 after:cursor-pointer">
-                                                        <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-primary-text dark:text-white group-hover/link:text-black dark:group-hover/link:text-white transition-colors leading-tight">
-                                                            <ScrollFloat
-                                                                text={r.meta?.title || "Untitled"}
-                                                                className="text-2xl md:text-3xl font-bold tracking-tight"
-                                                                stagger={0.03}
-                                                            />
-                                                        </h2>
-                                                    </a>
-                                                    <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] opacity-50 dark:opacity-70 text-secondary-text">
-                                                        <span>{getCategoryFromUrl(r.url)}</span>
-                                                    </div>
-                                                </div>
-                                                <div
-                                                    className="search-excerpt text-sm md:text-base text-primary-text/70 dark:text-primary-text/80 leading-relaxed prose dark:prose-invert prose-p:my-0 line-clamp-3"
-                                                    dangerouslySetInnerHTML={{ __html: r.excerpt }}
+                            {visibleDocs.length > 0 ? (
+                                visibleDocs.map((doc, index) => {
+                                    const ScopeIcon = getScopeIcon(doc.scope);
+                                    const isExpanded = Boolean(expandedDocs[doc.key]);
+                                    const visibleFragments = isExpanded ? doc.fragments : doc.fragments.slice(0, 1);
+                                    const extraCount = doc.fragments.length - 1;
+                                    const isHighMatch = doc.relativeScore >= HIGH_MATCH_RATIO;
+
+                                    return (
+                                        <FadeContent
+                                            key={doc.key}
+                                            delay={index * 50}
+                                            duration={450}
+                                            className="w-full py-2.5 sm:py-3 first:pt-0"
+                                        >
+                                            <SpotlightCard className="px-3.5 py-4 sm:px-4 sm:py-4.5 -mx-3.5 sm:-mx-4 rounded-xl bg-transparent hover:bg-black/[0.025] dark:hover:bg-white/[0.035] group transition-colors duration-200">
+                                                {/* Full-card clickable overlay link */}
+                                                <a
+                                                    href={doc.url}
+                                                    className="absolute inset-0 z-10 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40 dark:focus-visible:ring-white/50"
+                                                    aria-label={`Open ${doc.title}`}
                                                 />
-                                            </article>
-                                        </SpotlightCard>
-                                    </FadeContent>
-                                ))
-                                : (aiResults as McpResult[]).map((r, index) => (
-                                    <FadeContent key={r.chunk_id} delay={index * 100} duration={800} className="w-full">
-                                        <SpotlightCard className="p-6 md:p-12 border border-black/5 dark:border-white/10 border-l-2 border-l-accent/20">
-                                            <article className="flex flex-col gap-6 group relative z-10 w-full">
-                                                <div className="space-y-4">
-                                                    <a href={r.metadata?.canonical_url || "#"} className="block group/link after:absolute after:inset-0 after:z-20 after:cursor-pointer">
-                                                        <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-primary-text dark:text-white group-hover/link:text-black dark:group-hover/link:text-white transition-colors leading-tight">
-                                                            <ScrollFloat
-                                                                text="Fragment from Content"
-                                                                className="text-xl md:text-2xl font-serif italic mb-2 block opacity-40 dark:opacity-60"
-                                                                stagger={0.03}
-                                                            />
-                                                            <span>{r.metadata?.doc_id?.replace(/-/g, ' ') || "Untitled Fragment"}</span>
-                                                        </h2>
-                                                    </a>
-                                                    <div className="flex items-center gap-4">
-                                                        <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] opacity-50 dark:opacity-70">
-                                                            <RiSparkling2Line className="w-3 h-3 text-accent dark:text-white" />
-                                                            <span>{r.metadata.namespace}</span>
+
+                                                <article className="flex flex-col gap-2.5 relative z-20 pointer-events-none w-full">
+                                                    {/* Zone 1: Clean Metadata Strip */}
+                                                    <div className="flex items-center justify-between gap-3">
+                                                        <div className="flex items-center gap-2.5 flex-wrap text-[11px] font-mono">
+                                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] uppercase tracking-widest bg-black/[0.045] dark:bg-white/[0.08] text-primary-text dark:text-zinc-200">
+                                                                <ScopeIcon className="w-2.5 h-2.5 text-accent dark:text-white" />
+                                                                <span>{doc.scopeLabel}</span>
+                                                            </span>
+                                                            {doc.year && (
+                                                                <span className="text-secondary-text dark:text-zinc-400 tabular-nums">
+                                                                    {doc.year}
+                                                                </span>
+                                                            )}
+                                                            {doc.fragments.length > 1 && (
+                                                                <span className="text-secondary-text dark:text-zinc-400 tabular-nums">
+                                                                    · {doc.fragments.length} sections
+                                                                </span>
+                                                            )}
                                                         </div>
-                                                        <div className="text-[10px] font-mono opacity-30 dark:opacity-40 tracking-widest uppercase">
-                                                            Similarity: {(r.score * 100).toFixed(1)}%
-                                                        </div>
+
+                                                        <span
+                                                            className={`shrink-0 text-[11px] font-mono tabular-nums tracking-wider ${
+                                                                isHighMatch
+                                                                    ? 'text-primary-text/80 dark:text-zinc-200 font-medium'
+                                                                    : 'text-secondary-text dark:text-zinc-400'
+                                                            }`}
+                                                        >
+                                                            {doc.matchCount} {doc.matchCount === 1 ? 'hit' : 'hits'}
+                                                        </span>
                                                     </div>
-                                                </div>
-                                                <div
-                                                    className="search-excerpt text-sm md:text-base text-primary-text/80 dark:text-primary-text/90 leading-relaxed font-light italic border-l border-black/10 dark:border-white/10 pl-6 line-clamp-4"
-                                                    dangerouslySetInnerHTML={{
-                                                        __html: `"${highlightQueryText(r.metadata?.text?.slice(0, 400) || "No preview available", query)}..."`
-                                                    }}
-                                                />
-                                            </article>
-                                        </SpotlightCard>
-                                    </FadeContent>
-                                ))
-                            }
+
+                                                    {/* Zone 2: Clean Document Title */}
+                                                    <div className="flex items-start justify-between gap-3">
+                                                        <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-primary-text dark:text-white leading-snug group-hover:text-black dark:group-hover:text-white transition-colors">
+                                                            {doc.title}
+                                                        </h2>
+                                                        <RiArrowRightUpLine className="w-4 h-4 shrink-0 mt-1 text-secondary-text/40 dark:text-zinc-500 group-hover:text-primary-text dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200" />
+                                                    </div>
+
+                                                    {/* Zone 3: Structured Fragment Previews */}
+                                                    <div className="pt-0.5 space-y-2.5">
+                                                        {visibleFragments.map((frag) => (
+                                                            <div key={frag.key} className="space-y-1.5">
+                                                                {(frag.section ||
+                                                                    (isExpanded && doc.fragments.length > 1)) && (
+                                                                    <div className="flex items-center justify-between gap-3 text-[11px] font-mono">
+                                                                        {frag.url !== doc.url ? (
+                                                                            <a
+                                                                                href={frag.url}
+                                                                                className="relative z-20 pointer-events-auto text-secondary-text hover:text-primary-text dark:text-zinc-300 dark:hover:text-white hover:underline truncate"
+                                                                            >
+                                                                                § {frag.section || 'Overview'}
+                                                                            </a>
+                                                                        ) : (
+                                                                            <span className="text-secondary-text dark:text-zinc-300 truncate">
+                                                                                § {frag.section || 'Overview'}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                                <div
+                                                                    className="search-excerpt text-[13px] sm:text-sm text-primary-text/80 dark:text-zinc-300 leading-relaxed prose dark:prose-invert prose-p:my-0 border-l-2 border-black/10 dark:border-white/15 pl-3.5 line-clamp-3"
+                                                                    dangerouslySetInnerHTML={{ __html: frag.excerpt }}
+                                                                />
+                                                            </div>
+                                                        ))}
+
+                                                        {extraCount > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                aria-expanded={isExpanded}
+                                                                onClick={() =>
+                                                                    setExpandedState((prev) => {
+                                                                        const base =
+                                                                            prev.query === trimmedQuery ? prev.map : {};
+                                                                        return {
+                                                                            query: trimmedQuery,
+                                                                            map: { ...base, [doc.key]: !base[doc.key] },
+                                                                        };
+                                                                    })
+                                                                }
+                                                                className="relative z-20 pointer-events-auto inline-flex items-center gap-1 pt-0.5 text-[11px] font-mono uppercase tracking-wider text-secondary-text hover:text-primary-text dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40 dark:focus-visible:ring-white/50 rounded"
+                                                            >
+                                                                <span>
+                                                                    {isExpanded
+                                                                        ? 'Show less'
+                                                                        : `+ ${extraCount} more ${extraCount === 1 ? 'section' : 'sections'}`}
+                                                                </span>
+                                                                <RiArrowDownSLine
+                                                                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                                                        isExpanded ? 'rotate-180' : ''
+                                                                    }`}
+                                                                />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </article>
+                                            </SpotlightCard>
+                                        </FadeContent>
+                                    );
+                                })
+                            ) : (
+                                <div className="py-16 px-6 rounded-2xl border border-dashed border-black/10 dark:border-white/15 text-center space-y-4">
+                                    <p className="font-serif text-2xl italic text-primary-text dark:text-white">
+                                        No results match the current filter.
+                                    </p>
+                                    <p className="text-xs sm:text-sm font-sans text-secondary-text dark:text-zinc-400">
+                                        {allDocs.length} {allDocs.length === 1 ? 'source matched' : 'sources matched'}{' '}
+                                        outside the active filter criteria.
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={resetFilters}
+                                        className="px-4 py-1.5 rounded-full text-[11px] font-mono uppercase tracking-widest bg-primary-text text-canvas dark:bg-white dark:text-canvas-dark hover:opacity-85 transition-opacity cursor-pointer"
+                                    >
+                                        Reset filters
+                                    </button>
+                                </div>
+                            )}
                         </motion.div>
-                    ) : query.trim() !== "" ? (
+                    ) : trimmedQuery !== '' ? (
                         <motion.div
                             key="empty"
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
-                            className="py-32 flex flex-col justify-center max-w-2xl"
+                            className="py-24 flex flex-col justify-center max-w-2xl"
                         >
-                            <p className="text-primary-text font-serif text-3xl md:text-4xl italic mb-6 opacity-80 dark:opacity-90">
+                            <p className="text-primary-text font-serif text-3xl md:text-4xl italic mb-6">
                                 The archive returns nothing.
                             </p>
-                            <p className="text-sm md:text-base font-sans font-light text-secondary-text leading-relaxed opacity-70 dark:opacity-80">
-                                No fragments or articles match your inquiry. Try switching to {activeTab === "keyword" ? "AI Intel" : "Keyword"} search for a different perspective.
+                            <p className="text-sm md:text-base font-sans font-light text-secondary-text dark:text-zinc-300 leading-relaxed">
+                                No fragments or articles match your inquiry. Try different keywords or clear the query
+                                to browse popular topics.
                             </p>
                         </motion.div>
-                    ) : null}
+                    ) : (
+                        <motion.div
+                            key="idle"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            className="py-8 md:py-12 space-y-12"
+                        >
+                            {suggestedTags.length > 0 && (
+                                <section className="space-y-4">
+                                    <h2 className="text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400">
+                                        Popular Topics
+                                    </h2>
+                                    <div className="flex flex-wrap gap-2.5">
+                                        {suggestedTags.map((tag) => (
+                                            <button
+                                                key={tag}
+                                                type="button"
+                                                onClick={() => handleTagClick(tag)}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-mono bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-primary-text dark:text-zinc-200 border border-black/[0.06] dark:border-white/10 transition-colors cursor-pointer"
+                                            >
+                                                <span className="text-secondary-text dark:text-zinc-400">#</span>
+                                                <span>{tag}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </section>
+                            )}
+
+                            {recentPosts.length > 0 && (
+                                <section className="space-y-4">
+                                    <h2 className="text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400">
+                                        Recent Writing
+                                    </h2>
+                                    <ul className="divide-y divide-black/5 dark:divide-white/10 border-t border-b border-black/5 dark:border-white/10">
+                                        {recentPosts.map((post) => (
+                                            <li key={post.url}>
+                                                <a
+                                                    href={post.url}
+                                                    className="flex items-baseline justify-between gap-4 py-3.5 group hover:bg-black/[0.02] dark:hover:bg-white/[0.02] px-2 -mx-2 rounded-lg transition-colors"
+                                                >
+                                                    <span className="text-sm sm:text-base font-medium text-primary-text dark:text-zinc-100 group-hover:underline">
+                                                        {post.title}
+                                                    </span>
+                                                    <span className="text-xs font-mono text-secondary-text dark:text-zinc-400 shrink-0 tabular-nums">
+                                                        {post.date}
+                                                    </span>
+                                                </a>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </section>
+                            )}
+                        </motion.div>
+                    )}
                 </AnimatePresence>
             </div>
         </div>

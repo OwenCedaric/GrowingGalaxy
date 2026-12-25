@@ -1,33 +1,27 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:where(.dark, .dark *));
 
-
 @theme {
-    --color-canvas: #FAFAFA;
-    --color-canvas-dark: #0A0A0A;
+    --color-canvas: #fafafa;
+    --color-canvas-dark: #0a0a0a;
     --color-surface: rgba(255, 255, 255, 0.9);
     --color-surface-dark: rgba(20, 20, 20, 0.75);
     --color-border-custom: rgba(0, 0, 0, 0.08);
     --color-border-custom-dark: rgba(255, 255, 255, 0.12);
     --color-primary-text: #050505;
-    --color-primary-text-dark: #F5F5F5;
+    --color-primary-text-dark: #f5f5f5;
     --color-secondary-text: #555555;
-    --color-secondary-text-dark: #B5B5B5;
+    --color-secondary-text-dark: #b5b5b5;
     --color-accent: #000000;
     --color-decoration: rgba(5, 5, 5, 0.15);
     --color-decoration-dark: rgba(245, 245, 245, 0.2);
 
-    --color-glass-bg: rgba(255, 255, 255, 0.3);
-    --color-glass-bg-dark: rgba(255, 255, 255, 0.03); /* Much more transparent, letting blur do the work */
-    --color-glass-border: rgba(255, 255, 255, 0.2);
-    --color-glass-border-dark: rgba(255, 255, 255, 0.05); /* Extremely subtle border */
-    --color-glass-shadow: rgba(0, 0, 0, 0.05);
-    --color-glass-shadow-dark: rgba(0, 0, 0, 0.2); /* Softer shadow */
-
-    --font-serif: "Geist", "Outfit", "Cabinet Grotesk", "Helvetica Neue", sans-serif;
-    --font-sans: "Geist", "Outfit", "Cabinet Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --font-mono: "Geist Mono", "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+    --font-serif: 'Newsreader', 'Charter', Georgia, 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSong', serif;
+    --font-sans:
+        'Geist', 'Outfit', 'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+        Arial, sans-serif;
+    --font-mono: 'Geist Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
 
     /* Responsive Fluid Heating Scale (Impeccable Guidelines) */
     --text-h1: clamp(1.5rem, 3vw + 0.5rem, 2.25rem);
@@ -37,14 +31,14 @@
 
     /* Semantic 4pt Spacing Scale */
     --space-xs: 0.25rem; /* 4px */
-    --space-sm: 0.5rem;  /* 8px */
+    --space-sm: 0.5rem; /* 8px */
     --space-md: 0.75rem; /* 12px */
-    --space-lg: 1rem;    /* 16px */
-    --space-xl: 1.5rem;  /* 24px */
-    --space-2xl: 2rem;   /* 32px */
-    --space-3xl: 3rem;   /* 48px */
-    --space-4xl: 4rem;   /* 64px */
-    --space-5xl: 6rem;   /* 96px */
+    --space-lg: 1rem; /* 16px */
+    --space-xl: 1.5rem; /* 24px */
+    --space-2xl: 2rem; /* 32px */
+    --space-3xl: 3rem; /* 48px */
+    --space-4xl: 4rem; /* 64px */
+    --space-5xl: 6rem; /* 96px */
 }
 
 @layer base {
@@ -53,9 +47,6 @@
         --background: var(--color-canvas);
         --foreground: var(--color-primary-text);
         --secondary: var(--color-secondary-text);
-        --glass-bg: var(--color-glass-bg);
-        --glass-border: var(--color-glass-border);
-        --glass-shadow: var(--color-glass-shadow);
     }
 
     .dark {
@@ -67,28 +58,46 @@
         --color-primary-text: var(--color-primary-text-dark);
         --color-decoration: var(--color-decoration-dark);
         --color-accent: #ffffff;
-        --glass-bg: var(--color-glass-bg-dark);
-        --glass-border: var(--color-glass-border-dark);
-        --glass-shadow: var(--color-glass-shadow-dark);
     }
 
     body {
         background-color: var(--background);
         color: var(--foreground);
         @apply font-sans antialiased;
-        transition: background-color 0.4s cubic-bezier(0.4, 0, 0.2, 1), color 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        transition:
+            background-color 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+            color 0.4s cubic-bezier(0.4, 0, 0.2, 1);
         scrollbar-gutter: stable;
     }
 
-    h1, h2, h3, h4, h5, h6 {
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
         @apply font-sans tracking-tight;
         line-height: 1.3;
     }
 
-    h1 { font-size: var(--text-h1); line-height: 1.1; font-weight: 300; }
-    h2 { font-size: var(--text-h2); line-height: 1.2; font-weight: 300; }
-    h3 { font-size: var(--text-h3); font-weight: 400; }
-    h4 { font-size: var(--text-h4); font-weight: 400; }
+    h1 {
+        font-size: var(--text-h1);
+        line-height: 1.1;
+        font-weight: 300;
+    }
+    h2 {
+        font-size: var(--text-h2);
+        line-height: 1.2;
+        font-weight: 300;
+    }
+    h3 {
+        font-size: var(--text-h3);
+        font-weight: 400;
+    }
+    h4 {
+        font-size: var(--text-h4);
+        font-weight: 400;
+    }
 
     .prose {
         --tw-prose-headings: var(--color-primary-text);
@@ -99,27 +108,32 @@
         --tw-prose-headings: var(--color-primary-text-dark);
     }
 
-    .prose h1, .prose h2, .prose h3, .prose h4 {
+    .prose h1,
+    .prose h2,
+    .prose h3,
+    .prose h4 {
         @apply font-sans tracking-tight mb-4 mt-8;
     }
 
-    .prose :where(h1):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+    .prose :where(h1):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
         font-size: var(--text-h1);
-        line-height: 1.1;
-        font-weight: 300;
+        line-height: 1.15;
+        font-weight: 500;
     }
-    .prose :where(h2):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+    .prose :where(h2):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
         font-size: var(--text-h2);
-        line-height: 1.2;
-        font-weight: 300;
+        line-height: 1.25;
+        font-weight: 600;
     }
-    .prose :where(h3):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+    .prose :where(h3):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
         font-size: var(--text-h3);
-        font-weight: 400;
+        line-height: 1.3;
+        font-weight: 600;
     }
-    .prose :where(h4):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+    .prose :where(h4):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
         font-size: var(--text-h4);
-        font-weight: 400;
+        line-height: 1.35;
+        font-weight: 500;
     }
 
     /* Blockquote custom styling with Remixicon */
@@ -138,55 +152,113 @@
     .prose blockquote p:first-of-type::before {
         content: none !important;
     }
-    
+
     .prose blockquote p:last-of-type::after {
         content: none !important;
     }
-    
+
     /* Add Remixicon RiDoubleQuotesL */
     .prose blockquote::before {
-        content: "";
+        content: '';
         @apply absolute top-1 left-0 w-6 h-6 bg-black/20 dark:bg-white/20;
-        -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M14 6.99997V13C14 15.2091 12.2091 17 10 17H9V15H10C11.1046 15 12 14.1046 12 13V12.9999H9V6.99997H14ZM21 6.99997V13C21 15.2091 19.2091 17 17 17H16V15H17C18.1046 15 19 14.1046 19 13V12.9999H16V6.99997H21Z'/%3E%3C/svg%3E") no-repeat center / contain;
-        mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M14 6.99997V13C14 15.2091 12.2091 17 10 17H9V15H10C11.1046 15 12 14.1046 12 13V12.9999H9V6.99997H14ZM21 6.99997V13C21 15.2091 19.2091 17 17 17H16V15H17C18.1046 15 19 14.1046 19 13V12.9999H16V6.99997H21Z'/%3E%3C/svg%3E") no-repeat center / contain;
+        -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M14 6.99997V13C14 15.2091 12.2091 17 10 17H9V15H10C11.1046 15 12 14.1046 12 13V12.9999H9V6.99997H14ZM21 6.99997V13C21 15.2091 19.2091 17 17 17H16V15H17C18.1046 15 19 14.1046 19 13V12.9999H16V6.99997H21Z'/%3E%3C/svg%3E")
+            no-repeat center / contain;
+        mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='currentColor' d='M14 6.99997V13C14 15.2091 12.2091 17 10 17H9V15H10C11.1046 15 12 14.1046 12 13V12.9999H9V6.99997H14ZM21 6.99997V13C21 15.2091 19.2091 17 17 17H16V15H17C18.1046 15 19 14.1046 19 13V12.9999H16V6.99997H21Z'/%3E%3C/svg%3E")
+            no-repeat center / contain;
     }
 
-    /* Fix transparent images (like diagrams) in dark mode */
-    .dark .prose img {
-        background-color: var(--color-canvas);
+    /* Dark-mode image surface treatment (zero-frame neutral backing for transparent diagrams; exclude trace photos) */
+    .prose img:not(.traces-image-wrapper img) {
         border-radius: 0.5rem;
     }
 
-    /* Search highlight styling (Editorial Underline with Ambient Tint) */
+    /* Warm low-glare neutral backing for transparent dark-ink diagrams in dark mode (zero padding/frame on auto/fallback) */
+    .dark .prose img[data-img-surface='paper']:not(.traces-image-wrapper img),
+    .dark .prose img[data-img-surface='paper-fallback']:not(.traces-image-wrapper img),
+    .dark .prose img[src$='.svg']:not([data-img-surface]):not(.traces-image-wrapper img) {
+        background-color: #e2e2df;
+        border-radius: 0.5rem;
+    }
+
+    /* Optional breathing room applied only when author explicitly tags #paper */
+    .dark .prose img[data-img-surface='paper'][data-img-explicit='true']:not(.traces-image-wrapper img) {
+        padding: clamp(0.5rem, 1.5vw, 0.75rem);
+        object-fit: contain;
+        box-sizing: border-box;
+    }
+
+    .prose pre {
+        position: relative;
+    }
+
+    .prose pre .code-copy-btn {
+        position: absolute;
+        top: 0.625rem;
+        right: 0.625rem;
+        z-index: 10;
+        padding: 0.25rem 0.55rem;
+        border-radius: 0.375rem;
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        line-height: 1.2;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #f4f4f5;
+        background-color: rgba(24, 24, 27, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        backdrop-filter: blur(6px);
+        cursor: pointer;
+        opacity: 0.75;
+        transition:
+            opacity 0.2s ease,
+            background-color 0.2s ease;
+    }
+
+    @media (hover: hover) {
+        .prose pre .code-copy-btn {
+            opacity: 0;
+        }
+        .prose pre:hover .code-copy-btn,
+        .prose pre .code-copy-btn:focus-visible,
+        .prose pre .code-copy-btn[data-copied='true'] {
+            opacity: 1;
+        }
+    }
+
+    .prose pre .code-copy-btn[data-copied='true'] {
+        background-color: rgba(24, 24, 27, 0.92);
+        border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    /* Native inversion for monochrome black-on-transparent diagrams marked #invert */
+    .dark .prose img[data-img-surface='invert']:not(.traces-image-wrapper img) {
+        filter: invert(0.92) hue-rotate(180deg) contrast(1.04);
+    }
+
+    /* Search highlight styling (Soft Pill without harsh underline) */
     .search-excerpt mark,
     .prose mark {
-        background-color: rgba(0, 0, 0, 0.04) !important;
+        background-color: rgba(0, 0, 0, 0.065) !important;
         color: var(--color-primary-text) !important;
         font-weight: 600 !important;
-        padding: 0.08em 0.3em !important;
+        padding: 0.05em 0.28em !important;
         border-radius: 0.25rem !important;
-        text-decoration: underline !important;
-        text-underline-offset: 3.5px !important;
-        text-decoration-thickness: 1.5px !important;
-        text-decoration-color: rgba(0, 0, 0, 0.5) !important;
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        text-decoration: none !important;
+        transition: background-color 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     .dark .search-excerpt mark,
     .dark .prose mark {
-        background-color: rgba(255, 255, 255, 0.10) !important;
+        background-color: rgba(255, 255, 255, 0.14) !important;
         color: var(--color-primary-text-dark) !important;
-        text-decoration-color: rgba(255, 255, 255, 0.65) !important;
     }
 
     .card-spotlight:hover .search-excerpt mark {
-        background-color: rgba(0, 0, 0, 0.07) !important;
-        text-decoration-color: rgba(0, 0, 0, 0.85) !important;
+        background-color: rgba(0, 0, 0, 0.1) !important;
     }
 
     .dark .card-spotlight:hover .search-excerpt mark {
-        background-color: rgba(255, 255, 255, 0.16) !important;
-        text-decoration-color: rgba(255, 255, 255, 0.95) !important;
+        background-color: rgba(255, 255, 255, 0.2) !important;
     }
 
     /* Safari Theme-Switch Repaint Fix */
@@ -196,45 +268,40 @@
 }
 
 @layer utilities {
-    .glass {
-        @apply backdrop-blur-lg rounded-full;
-        background-color: var(--glass-bg);
-        border: 1px solid var(--glass-border);
-        box-shadow:
-            0 4px 30px var(--glass-shadow),
-            inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    .shiny-text {
+        display: inline-block;
+        background-image: linear-gradient(
+            120deg,
+            var(--shiny-color, #999999) 0%,
+            var(--shiny-color, #999999) 35%,
+            var(--shiny-shine, #000000) 50%,
+            var(--shiny-color, #999999) 65%,
+            var(--shiny-color, #999999) 100%
+        );
+        background-size: 200% auto;
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        animation: shiny-text-anim var(--shiny-speed, 4s) linear infinite;
     }
 
-    .hover-trigger {
-        @apply transition-all duration-200;
+    .dark .shiny-text {
+        background-image: linear-gradient(
+            120deg,
+            var(--shiny-color-dark, #888888) 0%,
+            var(--shiny-color-dark, #888888) 35%,
+            var(--shiny-shine-dark, #ffffff) 50%,
+            var(--shiny-color-dark, #888888) 65%,
+            var(--shiny-color-dark, #888888) 100%
+        );
     }
 
-    @media (hover: hover) {
-        .glass:hover {
-            @apply bg-white/50;
-            box-shadow:
-                0 8px 32px rgba(0, 0, 0, 0.1),
-                inset 0 0 0 1px rgba(255, 255, 255, 0.3);
-            transform: translateY(-2px);
+    @keyframes shiny-text-anim {
+        0% {
+            background-position: 150% center;
         }
-
-        .hover-trigger:hover {
-            @apply bg-black/5 dark:bg-white/10;
-        }
-    }
-
-    .dark .glass {
-        @apply backdrop-blur-xl;
-    }
-
-    @media (hover: hover) {
-        .dark .glass:hover {
-            background-color: rgba(255, 255, 255, 0.06);
-            box-shadow:
-                0 8px 32px rgba(0, 0, 0, 0.3),
-                inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-            transform: translateY(-2px);
+        100% {
+            background-position: -50% center;
         }
     }
 
@@ -243,11 +310,15 @@
         pointer-events: none;
         inset: 0;
         z-index: 40;
-        box-shadow: inset 0 0 120px rgba(255, 255, 255, 0.8), inset 0 0 40px rgba(255, 255, 255, 0.4);
+        box-shadow:
+            inset 0 28px 48px -24px rgba(250, 250, 250, 0.55),
+            inset 0 -36px 56px -24px rgba(250, 250, 250, 0.65);
     }
 
     .dark .vignette {
-        box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.8), inset 0 0 40px rgba(0, 0, 0, 0.4);
+        box-shadow:
+            inset 0 28px 48px -24px rgba(10, 10, 10, 0.55),
+            inset 0 -36px 56px -24px rgba(10, 10, 10, 0.65);
     }
 
     /* SpotlightCard */
@@ -258,7 +329,9 @@
         --mouse-x: 50%;
         --mouse-y: 50%;
         --spotlight-color: rgba(0, 0, 0, 0.04);
-        transition: border-color 0.3s ease, background-color 0.3s ease;
+        transition:
+            border-color 0.3s ease,
+            background-color 0.3s ease;
     }
 
     .dark .card-spotlight {
@@ -295,7 +368,7 @@
         isolation: isolate;
     }
 
-    .glare-hover>* {
+    .glare-hover > * {
         border-radius: inherit;
     }
 
@@ -332,41 +405,9 @@
 
     .glare-hover--play-once:hover::before {
         transition: var(--gh-duration) ease;
-        background-position: 100% 100%, 0 0;
-    }
-
-    /* PixelTransition */
-    .pixel-transition {
-        position: relative;
-        overflow: hidden;
-        width: 100%;
-        max-width: 100%;
-        border-radius: 1rem;
-    }
-
-    .pixel-transition__default,
-    .pixel-transition__active,
-    .pixel-transition__pixels {
-        width: 100%;
-        height: 100%;
-        position: absolute;
-        top: 0;
-        left: 0;
-    }
-
-    .pixel-transition__active {
-        z-index: 2;
-        display: none;
-    }
-
-    .pixel-transition__pixels {
-        pointer-events: none;
-        z-index: 3;
-    }
-
-    .pixel-transition__pixel {
-        display: none;
-        position: absolute;
+        background-position:
+            100% 100%,
+            0 0;
     }
 
     /* Table of Contents */
@@ -377,8 +418,14 @@
     }
 
     @keyframes toc-fade-in {
-        from { opacity: 0; transform: translateX(10px); }
-        to { opacity: 1; transform: translateX(0); }
+        from {
+            opacity: 0;
+            transform: translateX(10px);
+        }
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
     }
 
     .toc-sticky-wrapper {
@@ -390,8 +437,10 @@
         opacity: 0;
         transform: translateY(8px);
         pointer-events: none;
-        transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        transition:
+            opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+            transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
         font-size: 0.75rem;
     }
 
@@ -444,18 +493,16 @@
     .toc-link {
         display: block;
         font-size: 0.8rem;
-        color: var(--color-secondary-text);
+        color: #666666;
         text-decoration: none;
         transition: all 0.5s cubic-bezier(0.23, 1, 0.32, 1);
         line-height: 1.25;
         font-weight: 400;
         position: relative;
-        opacity: 0.6;
     }
 
     .dark .toc-link {
-        color: var(--color-secondary-text-dark);
-        opacity: 0.8;
+        color: #a3a3a3;
     }
 
     .toc-link:hover {
@@ -481,82 +528,6 @@
         opacity: 1;
     }
 
-    /* Navigation Link styling */
-    .nav-link {
-        color: var(--color-secondary-text);
-        opacity: 0.8;
-        transition: color 0.3s ease, opacity 0.3s ease;
-    }
-
-    .dark .nav-link {
-        color: var(--color-secondary-text-dark);
-        opacity: 0.85;
-    }
-
-    .nav-link:hover {
-        color: var(--color-primary-text);
-        opacity: 1;
-    }
-
-    .dark .nav-link:hover {
-        color: var(--color-primary-text-dark);
-        opacity: 1;
-    }
-
-    .nav-link.active {
-        color: var(--color-primary-text);
-        font-weight: 600;
-        opacity: 1;
-    }
-
-    .dark .nav-link.active {
-        color: var(--color-primary-text-dark);
-        font-weight: 600;
-        opacity: 1;
-    }
-
-    .slanted-bg {
-        clip-path: polygon(12% 0, 100% 0, 100% 100%, 0% 100%);
-        padding-left: 8%; /* offset center visually due to slant */
-    }
-
-    /* 保留底层微小网格，并增加渐隐遮罩打破边缘的僵硬感 */
-    .bg-grid::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: -1;
-        pointer-events: none;
-        background-size: 32px 32px;
-        background-position: center center;
-        background-image: linear-gradient(
-                to right,
-                rgba(0, 0, 0, 0.04) 1px,
-                transparent 1px
-            ),
-            linear-gradient(
-                to bottom,
-                rgba(0, 0, 0, 0.04) 1px,
-                transparent 1px
-            );
-        /* 径向渐变遮罩，使网格在边缘自然消隐，竖线呈现错落的虚化效果 */
-        -webkit-mask-image: radial-gradient(ellipse at 50% 50%, black 20%, transparent 80%);
-        mask-image: radial-gradient(ellipse at 50% 50%, black 20%, transparent 80%);
-    }
-    
-    .dark .bg-grid::before {
-        background-image: linear-gradient(
-                to right,
-                rgba(255, 255, 255, 0.03) 1px,
-                transparent 1px
-            ),
-            linear-gradient(
-                to bottom,
-                rgba(255, 255, 255, 0.03) 1px,
-                transparent 1px
-            );
-    }
-
     /* Map blend utility: makes SVG map lines blend into the page background */
     .map-blend {
         mix-blend-mode: multiply;
@@ -568,5 +539,20 @@
     }
     .dark .map-blend svg path {
         stroke-width: 0.75px;
+    }
+
+    /* Global reduced-motion fallback for all animations */
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+            scroll-behavior: auto !important;
+        }
+        .shiny-text {
+            -webkit-text-fill-color: currentColor;
+        }
     }
 }

@@ -1,94 +1,57 @@
 ---
-import {
-    getCollection,
-    render,
-} from "astro:content";
-import type { CollectionEntry } from "astro:content";
-import Layout from "@/layouts/Layout.astro";
-import { SITE_CONFIG } from "@/config";
-import TextReveal from "@/components/ui/TextReveal";
-import ArticleAnimate from "@/components/ui/ArticleAnimate";
-import FadeContent from "@/components/ui/FadeContent";
-import MDXImage from "@/components/blog/MDXImage.astro";
-import "katex/dist/katex.min.css";
+import { getCollection, render } from 'astro:content';
+import type { CollectionEntry } from 'astro:content';
+import Layout from '@/layouts/Layout.astro';
+import { SITE_CONFIG } from '@/config';
+import TextReveal from '@/components/ui/TextReveal';
+import ArticleAnimate from '@/components/ui/ArticleAnimate';
+import FadeContent from '@/components/ui/FadeContent';
+import MDXImage from '@/components/blog/MDXImage.astro';
+import 'katex/dist/katex.min.css';
 
 export async function getStaticPaths() {
-    const pages = await getCollection("pages");
-    const fs = await import('node:fs/promises');
-    const path = await import('node:path');
+    const pages = await getCollection('pages');
 
-    return await Promise.all(pages.map(async (page: CollectionEntry<"pages">) => {
-        let extension = '.md';
-        try {
-            await fs.access(path.join(process.cwd(), 'src/content/pages', page.id + '.mdx'));
-            extension = '.mdx';
-        } catch (e) {}
-
-        return {
-            params: {
-                slug: page.id,
-            },
-            props: {
-                entry: page,
-                extension,
-            },
-        };
+    return pages.map((page: CollectionEntry<'pages'>) => ({
+        params: {
+            slug: page.id,
+        },
+        props: {
+            entry: page,
+        },
     }));
 }
 
-const {
-    entry,
-    extension,
-} = Astro.props;
+const { entry } = Astro.props;
 
-const {
-    Content,
-} =
-    await render(
-        entry,
-    );
+const { Content } = await render(entry);
 ---
 
 <Layout
     title={`${entry.data.title} // ${SITE_CONFIG.title}`}
     description={entry.data.description || `${entry.data.title} - ${SITE_CONFIG.title}`}
-    rawContentUrl={`/raw/pages/${entry.id}${extension}`}
+    rawContentUrl={`/raw/pages/${entry.id}.md`}
 >
     <article class="max-w-3xl mx-auto pt-4 md:pt-6" data-pagefind-body>
         <header class="mb-12 text-left">
             <TextReveal
-                client:load
+                client:visible
                 text={entry.data.title}
                 type="char"
                 className="text-2xl md:text-4xl font-bold tracking-tight leading-tight mb-8"
             />
 
             {entry.data.description && (
-                <FadeContent
-                    client:load
-                    delay={
-                        200
-                    }
-                    duration={
-                        700
-                    }
-                    blur={
-                        true
-                    }
-                >
+                <FadeContent client:visible delay={200} duration={700} blur={true}>
                     <p class="text-lg md:text-xl text-primary-text text-left leading-[1.75] md:leading-[1.7]">
-                        {
-                            entry
-                                .data
-                                .description
-                        }
+                        {entry.data.description}
                     </p>
                 </FadeContent>
             )}
         </header>
 
         <ArticleAnimate
-            client:load
+            client:idle
             className="prose dark:prose-invert max-w-none prose-headings:font-sans prose-headings:font-bold prose-headings:tracking-tight prose-a:text-black dark:prose-a:text-white prose-a:underline prose-a:decoration-1 prose-a:underline-offset-4"
         >
             <Content components={{ img: MDXImage }} />

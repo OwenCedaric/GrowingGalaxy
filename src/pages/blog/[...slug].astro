@@ -1,88 +1,40 @@
 ---
-import {
-    getCollection,
-    render,
-} from "astro:content";
-import Layout from "@/layouts/Layout.astro";
-import { SITE_CONFIG } from "@/config";
-import ArticleAnimate from "@/components/ui/ArticleAnimate";
-import FadeContent from "@/components/ui/FadeContent";
-import ScrollFloat from "@/components/ui/ScrollFloat";
-import MDXImage from "@/components/blog/MDXImage.astro";
-import TableOfContents from "@/components/blog/TableOfContents.astro";
-import { RiArrowLeftDoubleLine, RiArrowRightDoubleLine } from "@remixicon/react";
-import "katex/dist/katex.min.css";
+import { getCollection, render } from 'astro:content';
+import Layout from '@/layouts/Layout.astro';
+import { SITE_CONFIG } from '@/config';
+import ArticleAnimate from '@/components/ui/ArticleAnimate';
+import FadeContent from '@/components/ui/FadeContent';
+import ScrollFloat from '@/components/ui/ScrollFloat';
+import MDXImage from '@/components/blog/MDXImage.astro';
+import TableOfContents from '@/components/blog/TableOfContents.astro';
+import { RiArrowLeftDoubleLine, RiArrowRightDoubleLine } from '@remixicon/react';
+import 'katex/dist/katex.min.css';
 
 export async function getStaticPaths() {
-    const posts = (await getCollection("blog")).sort(
-        (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
-    );
+    const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
-    const fs = await import('node:fs/promises');
-    const path = await import('node:path');
-
-    return await Promise.all(posts.map(async (post, i) => {
-        let extension = '.md';
-        try {
-            await fs.access(path.join(process.cwd(), 'src/content/blog', post.id + '.mdx'));
-            extension = '.mdx';
-        } catch (e) {}
-
-        return {
-            params: {
-                slug: post.id,
-            },
-            props: {
-                entry: post,
-                extension,
-                nextPost: i > 0 ? posts[i - 1] : null,
-                prevPost: i < posts.length - 1 ? posts[i + 1] : null,
-            },
-        };
+    return posts.map((post, i) => ({
+        params: {
+            slug: post.id,
+        },
+        props: {
+            entry: post,
+            nextPost: i > 0 ? posts[i - 1] : null,
+            prevPost: i < posts.length - 1 ? posts[i + 1] : null,
+        },
     }));
 }
 
-const {
-    entry,
-    extension,
-    nextPost,
-    prevPost,
-} = Astro.props;
+const { entry, nextPost, prevPost } = Astro.props;
 
-const {
-    Content,
-    headings,
-} =
-    await render(
-        entry,
-    );
+const { Content, headings } = await render(entry);
 
 // Merge copyright settings: Article Frontmatter > Global Config
-const blogCopyright =
-    {
-        enabled:
-            entry
-                .data
-                .copyright
-                ?.enabled ??
-            SITE_CONFIG
-                .articleCopyright
-                ?.enabled,
-        declaration:
-            entry
-                .data
-                .copyright
-                ?.declaration ??
-            SITE_CONFIG
-                .articleCopyright
-                ?.declaration,
-        author:
-            entry
-                .data
-                .author ??
-            SITE_CONFIG.author ??
-            SITE_CONFIG.title,
-    };
+const blogCopyright = {
+    enabled: entry.data.copyright?.enabled ?? SITE_CONFIG.articleCopyright?.enabled,
+    declaration: entry.data.copyright?.declaration ?? SITE_CONFIG.articleCopyright?.declaration,
+    author: entry.data.author ?? SITE_CONFIG.author ?? SITE_CONFIG.title,
+};
 ---
 
 <Layout
@@ -92,55 +44,67 @@ const blogCopyright =
     publishDate={entry.data.pubDate}
     modifiedDate={entry.data.updatedDate}
     authorName={entry.data.author}
-    rawContentUrl={`/raw/blog/${entry.id}${extension}`}
+    rawContentUrl={`/raw/blog/${entry.id}.md`}
+    preconnectImageServer={true}
+    ogType="article"
 >
     <script
         type="application/ld+json"
         set:html={JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "BreadcrumbList",
-            "itemListElement": [
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
                 {
-                    "@type": "ListItem",
-                    "position": 1,
-                    "name": "Home",
-                    "item": SITE_CONFIG.site
+                    '@type': 'ListItem',
+                    position: 1,
+                    name: 'Home',
+                    item: SITE_CONFIG.site,
                 },
                 {
-                    "@type": "ListItem",
-                    "position": 2,
-                    "name": "Blog",
-                    "item": `${SITE_CONFIG.site}/blog`
+                    '@type': 'ListItem',
+                    position: 2,
+                    name: 'Blog',
+                    item: `${SITE_CONFIG.site}/blog`,
                 },
                 {
-                    "@type": "ListItem",
-                    "position": 3,
-                    "name": entry.data.title,
-                    "item": `${SITE_CONFIG.site}/blog/${entry.id}`
-                }
-            ]
+                    '@type': 'ListItem',
+                    position: 3,
+                    name: entry.data.title,
+                    item: `${SITE_CONFIG.site}/blog/${entry.id}`,
+                },
+            ],
         })}
     />
+    <div
+        id="reading-progress"
+        aria-hidden="true"
+        class="fixed top-0 left-0 right-0 h-[2px] z-50 pointer-events-none origin-left bg-black/75 dark:bg-white/80 scale-x-0 transition-transform duration-75"
+    />
     <article
+        id="blog-article"
         class="max-w-3xl mx-auto pt-4 md:pt-6 relative"
         data-pagefind-body
+        data-pagefind-meta={`year:${entry.data.pubDate.getUTCFullYear()}`}
     >
-        <TableOfContents headings={headings} />
+        <TableOfContents headings={headings} markdownUrl={`/blog/${entry.id}.md`} />
 
         {/* Content Area */}
         <div class="w-full">
-            <header
-                class="mb-12 text-left"
-            >
+            <header class="mb-10 md:mb-12 text-left">
+                <div class="flex justify-end mb-4 xl:hidden" data-pagefind-ignore>
+                    <a
+                        href={`/blog/${entry.id}.md`}
+                        class="text-[11px] sm:text-xs font-mono text-secondary-text dark:text-zinc-400 hover:text-primary-text dark:hover:text-white transition-colors"
+                        title="View clean Markdown source"
+                    >
+                        // View as Markdown
+                    </a>
+                </div>
 
-                <h1
-                    class="text-2xl md:text-4xl font-bold tracking-tight leading-tight mb-8"
-                >
+                <h1 class="text-2xl md:text-4xl font-bold tracking-tight leading-tight mb-8">
                     <ScrollFloat
-                        client:load
-                        text={entry
-                            .data
-                            .title}
+                        client:visible
+                        text={entry.data.title}
                         className="text-2xl md:text-4xl font-bold tracking-tight leading-tight"
                         scrollStart="top bottom"
                         scrollEnd="top center+=200"
@@ -148,36 +112,26 @@ const blogCopyright =
                     />
                 </h1>
 
-                <FadeContent
-                    client:load
-                    delay={300}
-                    duration={800}
-                    blur={true}
-                >
-                    <p
-                        class="text-sm sm:text-base text-secondary-text/80 leading-relaxed"
-                    >
-                        {
-                            entry
-                                .data
-                                .description
-                        }
+                <FadeContent client:visible delay={300} duration={800} blur={true}>
+                    <p class="text-sm sm:text-base text-secondary-text dark:text-zinc-300 leading-relaxed">
+                        {entry.data.description}
                     </p>
-                    <div class="flex items-center justify-between text-[11px] sm:text-xs font-mono text-secondary-text mt-4 opacity-60 dark:opacity-85">
+                    <div
+                        class="flex items-center justify-between text-[11px] sm:text-xs font-mono text-secondary-text dark:text-zinc-400 mt-4"
+                        data-pagefind-ignore
+                    >
                         <span>
-                            {
-                                entry.data.pubDate.toLocaleDateString(
-                                    "en-US",
-                                    {
-                                        year: "numeric",
-                                        month: "long",
-                                        day: "numeric",
-                                    },
-                                )
-                            }
+                            {entry.data.pubDate.toLocaleDateString('en-US', {
+                                year: 'numeric',
+                                month: 'long',
+                                day: 'numeric',
+                                timeZone: 'UTC',
+                            })}
                         </span>
                         <div class="flex items-center gap-3">
-                            <span class="uppercase tracking-wider text-accent font-semibold">{entry.data.category}</span>
+                            <span class="uppercase tracking-wider text-accent font-semibold">
+                                {entry.data.category}
+                            </span>
                             <span class="opacity-40">•</span>
                             <span class="uppercase tracking-wider">{entry.data.depth}</span>
                         </div>
@@ -185,9 +139,11 @@ const blogCopyright =
                 </FadeContent>
             </header>
 
+            <TableOfContents headings={headings} variant="mobile" />
+
             <ArticleAnimate
-                client:load
-                className="prose dark:prose-invert max-w-none prose-headings:font-sans prose-headings:font-bold prose-headings:tracking-tight prose-a:text-black dark:prose-a:text-white prose-a:underline prose-a:decoration-1 prose-a:underline-offset-4 prose-blockquote:not-italic prose-blockquote:border-l-2 prose-blockquote:pl-6 prose-blockquote:border-black/20 dark:prose-blockquote:border-white/20"
+                client:idle
+                className="prose dark:prose-invert max-w-none prose-headings:font-sans prose-headings:font-semibold prose-headings:tracking-tight prose-a:text-black dark:prose-a:text-white prose-a:underline prose-a:decoration-1 prose-a:underline-offset-4 prose-blockquote:not-italic prose-blockquote:border-l-2 prose-blockquote:pl-6 prose-blockquote:border-black/20 dark:prose-blockquote:border-white/20"
             >
                 <Content
                     components={{
@@ -195,142 +151,175 @@ const blogCopyright =
                     }}
                 />
 
-                {
-                    /* Tags */
-                }
-                {
-                    entry.data.tags &&
-                        entry.data.tags.length > 0 && (
-                            <div class="mt-12 flex flex-wrap gap-2 not-prose">
-                                {entry.data.tags.map((tag: string) => (
-                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-black/[0.04] dark:bg-white/[0.08] hover:dark:bg-white/[0.12] rounded-full text-xs font-mono text-secondary-text dark:text-zinc-200 border border-black/5 dark:border-white/10 transition-colors">
-                                        <span class="text-secondary-text/50 dark:text-zinc-400">#</span>
-                                        <span class="font-medium tracking-wide">{tag}</span>
-                                    </span>
-                                ))}
-                            </div>
-                        )
-                }
+                {/* Tags */}
+                {entry.data.tags && entry.data.tags.length > 0 && (
+                    <div class="mt-12 flex flex-wrap gap-2 not-prose">
+                        {entry.data.tags.map((tag: string) => (
+                            <a
+                                href={`/search?q=${encodeURIComponent(tag)}`}
+                                class="inline-flex items-center gap-1.5 px-3 py-1 bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] rounded-full text-xs font-mono text-secondary-text hover:text-primary-text dark:text-zinc-200 dark:hover:text-white border border-black/[0.06] dark:border-white/10 transition-colors"
+                            >
+                                <span class="text-secondary-text/70 dark:text-zinc-400">#</span>
+                                <span class="font-medium tracking-wide">{tag}</span>
+                            </a>
+                        ))}
+                    </div>
+                )}
 
-                {
-                    /* Copyright Declaration (Pure Typography Minimalist) */
-                }
-                {
-                    blogCopyright.enabled && (
-                        <div class="mt-20 pt-8 border-t border-black/10 dark:border-white/10 not-prose">
-                            <div class="flex flex-col md:flex-row justify-between items-start gap-6 md:gap-10">
-                                <div class="flex flex-col gap-3">
-                                    <span class="text-[11px] font-mono uppercase tracking-widest text-primary-text opacity-40">
-                                        Copyright
-                                    </span>
-                                    <div class="flex flex-col gap-1.5 text-[15px] font-sans text-primary-text">
-                                        <p class="opacity-90 font-light">
-                                            &copy; {entry.data.pubDate.getFullYear()} <span class="font-medium">{blogCopyright.author}</span>. All rights reserved.
-                                        </p>
-                                        <p class="opacity-60 text-sm font-light max-w-2xl leading-relaxed">
-                                            {blogCopyright.declaration}
-                                        </p>
-                                    </div>
+                {/* Copyright Declaration (Pure Typography Minimalist) */}
+                {blogCopyright.enabled && (
+                    <div
+                        class="mt-20 pt-8 border-t border-black/10 dark:border-white/10 not-prose"
+                        data-pagefind-ignore
+                    >
+                        <div class="flex flex-col md:flex-row justify-between items-start gap-6 md:gap-10">
+                            <div class="flex flex-col gap-3">
+                                <span class="text-[11px] font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400">
+                                    Copyright
+                                </span>
+                                <div class="flex flex-col gap-1.5 text-[15px] font-sans text-primary-text dark:text-zinc-100">
+                                    <p class="font-light">
+                                        &copy; {entry.data.pubDate.getUTCFullYear()}{' '}
+                                        <span class="font-medium">{blogCopyright.author}</span>. All rights reserved.
+                                    </p>
+                                    <p class="text-secondary-text dark:text-zinc-300 text-sm font-light max-w-2xl leading-relaxed">
+                                        {blogCopyright.declaration}
+                                    </p>
                                 </div>
                             </div>
                         </div>
-                    )
-                }
+                    </div>
+                )}
             </ArticleAnimate>
 
-            {
-                /* Footer / Signature */
-            }
-            <footer
-                class="mt-16 pt-12 border-t border-black/5 dark:border-white/5 space-y-12"
-            >
-                {
-                    /* Navigation Links */
-                }
-                <div
-                    class="flex flex-col sm:flex-row justify-between gap-6"
-                >
-                    <div
-                        class="flex-1 text-left"
-                    >
-                        {
-                            nextPost && (
-                                <a
-                                    href={`/blog/${nextPost.id}`}
-                                    class="group block"
-                                >
-                                    <span class="text-xs font-mono uppercase tracking-widest opacity-60 dark:opacity-80 flex items-center gap-1.5 mb-2 group-hover:opacity-100 transition-opacity">
-                                        <RiArrowLeftDoubleLine className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-translate-x-0.5" />
-                                        <span>Next Post</span>
-                                    </span>
-                                    <span class="text-lg font-bold group-hover:underline">
-                                        {
-                                            nextPost
-                                                .data
-                                                .title
-                                        }
-                                    </span>
-                                </a>
-                            )
-                        }
+            {/* Footer / Signature */}
+            <footer class="mt-16 pt-12 border-t border-black/5 dark:border-white/5 space-y-12" data-pagefind-ignore>
+                {/* Navigation Links */}
+                <div class="flex flex-col sm:flex-row justify-between gap-6">
+                    <div class="flex-1 text-left">
+                        {nextPost && (
+                            <a href={`/blog/${nextPost.id}`} class="group block">
+                                <span class="text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400 flex items-center gap-1.5 mb-2 group-hover:text-primary-text dark:group-hover:text-white transition-colors">
+                                    <RiArrowLeftDoubleLine className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-translate-x-0.5" />
+                                    <span>Next Post</span>
+                                </span>
+                                <span class="text-lg font-bold group-hover:underline">{nextPost.data.title}</span>
+                            </a>
+                        )}
                     </div>
-                    <div
-                        class="flex-1 text-right"
-                    >
-                        {
-                            prevPost && (
-                                <a
-                                    href={`/blog/${prevPost.id}`}
-                                    class="group block"
-                                >
-                                    <span class="text-xs font-mono uppercase tracking-widest opacity-60 dark:opacity-80 flex items-center justify-end gap-1.5 mb-2 group-hover:opacity-100 transition-opacity">
-                                        <span>Previous Post</span>
-                                        <RiArrowRightDoubleLine className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
-                                    </span>
-                                    <span class="text-lg font-bold group-hover:underline">
-                                        {
-                                            prevPost
-                                                .data
-                                                .title
-                                        }
-                                    </span>
-                                </a>
-                            )
-                        }
+                    <div class="flex-1 text-right">
+                        {prevPost && (
+                            <a href={`/blog/${prevPost.id}`} class="group block">
+                                <span class="text-xs font-mono uppercase tracking-widest text-secondary-text dark:text-zinc-400 flex items-center justify-end gap-1.5 mb-2 group-hover:text-primary-text dark:group-hover:text-white transition-colors">
+                                    <span>Previous Post</span>
+                                    <RiArrowRightDoubleLine className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
+                                </span>
+                                <span class="text-lg font-bold group-hover:underline">{prevPost.data.title}</span>
+                            </a>
+                        )}
                     </div>
                 </div>
             </footer>
         </div>
     </article>
+
+    {/* Mobile & Tablet Floating Back-to-Top Button */}
+    <button
+        id="mobile-back-to-top-btn"
+        type="button"
+        aria-label="Back to top"
+        class="xl:hidden fixed bottom-6 right-5 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-black/10 dark:border-white/15 bg-canvas/90 dark:bg-canvas-dark/90 backdrop-blur-md shadow-lg text-[11px] font-mono uppercase tracking-widest text-primary-text dark:text-zinc-100 opacity-0 translate-y-2 pointer-events-none transition-all duration-300 cursor-pointer"
+    >
+        <span aria-hidden="true">↑</span>
+        <span>Top</span>
+    </button>
 </Layout>
 
-
-
 <script>
+    type TocWindow = Window & { _tocScrollListener?: () => void };
+
+    function attachCodeCopyButtons(root: Element) {
+        const blocks = root.querySelectorAll<HTMLPreElement>('pre');
+        blocks.forEach((pre) => {
+            if (pre.dataset.copyBound === '1') return;
+            pre.dataset.copyBound = '1';
+            pre.classList.add('group/code', 'relative');
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'code-copy-btn';
+            btn.textContent = 'Copy';
+            btn.setAttribute('aria-label', 'Copy code block');
+
+            let resetTimer: number | undefined;
+            btn.addEventListener('click', async () => {
+                const text = pre.querySelector('code')?.textContent ?? pre.textContent ?? '';
+                try {
+                    await navigator.clipboard.writeText(text);
+                    btn.textContent = 'Copied';
+                    btn.dataset.copied = 'true';
+                    if (resetTimer) window.clearTimeout(resetTimer);
+                    resetTimer = window.setTimeout(() => {
+                        btn.textContent = 'Copy';
+                        delete btn.dataset.copied;
+                    }, 1800);
+                } catch {
+                    btn.textContent = 'Failed';
+                    if (resetTimer) window.clearTimeout(resetTimer);
+                    resetTimer = window.setTimeout(() => {
+                        btn.textContent = 'Copy';
+                    }, 1800);
+                }
+            });
+
+            pre.appendChild(btn);
+        });
+    }
+
     function setupTOC() {
+        const article = document.getElementById('blog-article');
         const toc = document.querySelector('.toc-container');
         const backToTopBtn = document.getElementById('back-to-top-btn');
+        const mobileTopBtn = document.getElementById('mobile-back-to-top-btn');
+        const progressEl = document.getElementById('reading-progress');
 
-        if (backToTopBtn) {
-            backToTopBtn.addEventListener('click', () => {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            });
+        const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+        backToTopBtn?.addEventListener('click', scrollToTop);
+        mobileTopBtn?.addEventListener('click', scrollToTop);
+
+        if (article) {
+            attachCodeCopyButtons(article);
         }
 
-        if (!toc) return;
-
+        const win = window as TocWindow;
         // Clean up previous event listener if it exists to prevent memory leaks during SPA navigations
-        if ((window as any)._tocScrollListener) {
-            window.removeEventListener('scroll', (window as any)._tocScrollListener);
+        if (win._tocScrollListener) {
+            window.removeEventListener('scroll', win._tocScrollListener);
         }
 
         const handleScroll = () => {
             const isScrolled = window.scrollY > 220;
-            if (isScrolled) toc.classList.add('is-scrolled');
-            else toc.classList.remove('is-scrolled');
+            if (toc) {
+                if (isScrolled) toc.classList.add('is-scrolled');
+                else toc.classList.remove('is-scrolled');
+            }
+            if (mobileTopBtn) {
+                mobileTopBtn.classList.toggle('opacity-100', isScrolled);
+                mobileTopBtn.classList.toggle('translate-y-0', isScrolled);
+                mobileTopBtn.classList.toggle('pointer-events-auto', isScrolled);
+                mobileTopBtn.classList.toggle('opacity-0', !isScrolled);
+                mobileTopBtn.classList.toggle('translate-y-2', !isScrolled);
+                mobileTopBtn.classList.toggle('pointer-events-none', !isScrolled);
+            }
+            if (progressEl && article) {
+                const start = article.offsetTop;
+                const total = Math.max(1, article.offsetHeight - window.innerHeight * 0.75);
+                const ratio = Math.min(1, Math.max(0, (window.scrollY - start) / total));
+                progressEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+            }
         };
 
-        (window as any)._tocScrollListener = handleScroll;
+        win._tocScrollListener = handleScroll;
         window.addEventListener('scroll', handleScroll, { passive: true });
         handleScroll(); // Initial execution
     }

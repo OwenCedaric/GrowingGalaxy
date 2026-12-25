@@ -1,5 +1,146 @@
 ---
-import MDXImageReact from './MDXImage.tsx';
-const props = Astro.props;
+import { parseImageAltAndSurface, shouldSkipPaperFallback, type ImageSurfaceMode } from '../../utils/image-surface';
+
+interface Props extends Record<string, unknown> {
+    src?: string;
+    alt?: string;
+    surface?: ImageSurfaceMode;
+    loading?: 'lazy' | 'eager';
+    decoding?: 'async' | 'sync' | 'auto';
+}
+
+const { alt: rawAlt, surface: explicitSurface, loading, decoding, ...rest } = Astro.props as Props;
+const { alt, surface } = parseImageAltAndSurface(rawAlt, explicitSurface);
+const src = typeof rest.src === 'string' ? rest.src : '';
+const initialSurface = surface !== 'auto' ? surface : shouldSkipPaperFallback(src) ? 'none' : undefined;
 ---
-<MDXImageReact {...props} client:load />
+
+<span class="mdx-image-frame my-12 mx-auto block w-fit rounded-xl overflow-hidden">
+    <img
+        {...rest}
+        alt={alt}
+        loading={loading ?? 'lazy'}
+        decoding={decoding ?? 'async'}
+        data-img-surface={initialSurface}
+        data-img-explicit={surface === 'paper' ? 'true' : undefined}
+        class="!m-0 max-w-full h-auto object-contain block"
+    />
+</span>
+
+<script>
+    import { classifySampledPixels, parseImageAltAndSurface, shouldSkipPaperFallback } from '../../utils/image-surface';
+
+    const SAMPLE_SIZE = 16;
+    let sharedCanvas: HTMLCanvasElement | null = null;
+    let sharedCtx: CanvasRenderingContext2D | null = null;
+
+    function getSampleContext(): CanvasRenderingContext2D | null {
+        if (!sharedCanvas) {
+            sharedCanvas = document.createElement('canvas');
+            sharedCanvas.width = SAMPLE_SIZE;
+            sharedCanvas.height = SAMPLE_SIZE;
+            sharedCtx = sharedCanvas.getContext('2d', { willReadFrequently: true });
+        }
+        return sharedCtx;
+    }
+
+    function sampleImagePixels(source: HTMLImageElement): 'paper' | 'none' | null {
+        const ctx = getSampleContext();
+        if (!ctx) return null;
+        try {
+            ctx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+            ctx.drawImage(source, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+            const data = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+            return classifySampledPixels(data);
+        } catch {
+            return null;
+        }
+    }
+
+    function isSameOriginUrl(url: string): boolean {
+        if (!url) return false;
+        if (url.startsWith('data:') || url.startsWith('blob:')) return true;
+        try {
+            return new URL(url, window.location.href).origin === window.location.origin;
+        } catch {
+            return false;
+        }
+    }
+
+    async function resolveProseImageSurface(img: HTMLImageElement) {
+        if (img.dataset.surfaceResolved === '1') return;
+
+        // Parse inline hints for raw markdown <img> tags that bypassed MDXImage.astro
+        if (!img.dataset.imgSurface) {
+            const parsed = parseImageAltAndSurface(img.getAttribute('alt'));
+            if (parsed.alt !== (img.getAttribute('alt') ?? '')) {
+                img.setAttribute('alt', parsed.alt);
+            }
+            if (parsed.surface !== 'auto') {
+                img.dataset.imgSurface = parsed.surface;
+                img.dataset.surfaceResolved = '1';
+                return;
+            }
+        }
+
+        const currentSurface = img.dataset.imgSurface;
+        if (currentSurface === 'invert' || currentSurface === 'none' || currentSurface === 'paper') {
+            img.dataset.surfaceResolved = '1';
+            return;
+        }
+
+        const src = img.currentSrc || img.getAttribute('src') || '';
+        if (shouldSkipPaperFallback(src)) {
+            img.dataset.imgSurface = 'none';
+            img.dataset.surfaceResolved = '1';
+            return;
+        }
+
+        if (typeof img.decode === 'function') {
+            try {
+                await img.decode();
+            } catch {
+                // Ignore decode errors for partial/SVG resources; proceed with naturalWidth check
+            }
+        }
+
+        if (!img.isConnected || img.naturalWidth === 0) return;
+        img.dataset.surfaceResolved = '1';
+
+        if (isSameOriginUrl(src)) {
+            const detected = sampleImagePixels(img);
+            img.dataset.imgSurface = detected ?? 'paper-fallback';
+            return;
+        }
+
+        // Cross-origin hosts (e.g. external CDN): avoid secondary CORS probe requests/console errors;
+        // zero-padding background stays visually invisible on opaque images while keeping transparent diagrams legible.
+        img.dataset.imgSurface = 'paper-fallback';
+    }
+
+    function initProseImageSurfaces() {
+        const images = document.querySelectorAll<HTMLImageElement>('.prose img:not(.traces-image-wrapper img)');
+        images.forEach((img) => {
+            if (img.dataset.surfaceResolved === '1') return;
+            if (img.complete && img.naturalWidth > 0) {
+                void resolveProseImageSurface(img);
+            } else if (img.dataset.surfaceListening !== '1') {
+                img.dataset.surfaceListening = '1';
+                img.addEventListener(
+                    'load',
+                    () => {
+                        void resolveProseImageSurface(img);
+                    },
+                    { once: true },
+                );
+            }
+        });
+    }
+
+    initProseImageSurfaces();
+    const imgSurfaceWin = window as unknown as { _proseImageSurfaceBound?: boolean };
+    if (!imgSurfaceWin._proseImageSurfaceBound) {
+        imgSurfaceWin._proseImageSurfaceBound = true;
+        document.addEventListener('astro:page-load', initProseImageSurfaces);
+    }
+</script>

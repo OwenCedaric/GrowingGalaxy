@@ -1,29 +1,10 @@
 /// <reference types="astro/client" />
 import { getCollection, type CollectionEntry } from 'astro:content';
-import type { PhotoEntry, PhotoImage } from '@/types/photo';
+import type { PhotoEntry } from '@/types/photo';
 import { SITE_CONFIG } from '@/config';
+import { parsePhotoBody } from '@/utils/photo-parser';
 
-export function parsePhotoBody(body: string): PhotoImage[] {
-    if (!body) return [];
-
-    // Split the body by the image markdown syntax ![alt](url)
-    const parts = body.split(/!\[([^\]]*)\]\(([^)]+)\)/);
-    const images: PhotoImage[] = [];
-
-    for (let i = 1; i < parts.length; i += 3) {
-        const alt = parts[i];
-        const url = parts[i + 1];
-        const description = parts[i + 2]?.trim();
-
-        images.push({
-            url,
-            alt: alt || undefined,
-            description: description || undefined,
-        });
-    }
-
-    return images;
-}
+export { parsePhotoBody };
 
 export async function getPhotos(): Promise<PhotoEntry[]> {
     const collection = await getCollection('photos');
@@ -40,9 +21,8 @@ export async function getPhotos(): Promise<PhotoEntry[]> {
             throw new Error(`照片数据格式不正确: 首图 URL 为空 (slug: ${entry.id})`);
         }
 
-        const dateStr = entry.data.date instanceof Date
-            ? entry.data.date.toISOString().split('T')[0]
-            : String(entry.data.date);
+        const dateStr =
+            entry.data.date instanceof Date ? entry.data.date.toISOString().split('T')[0] : String(entry.data.date);
 
         return {
             slug: entry.id,

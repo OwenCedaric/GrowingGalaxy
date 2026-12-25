@@ -1,15 +1,12 @@
 /// <reference types="astro/client" />
 import type { APIRoute } from 'astro';
+import { SITE_CONFIG } from '@/config';
+import { buildRobotsTxt, resolveCrawlerConfig } from '@/utils/crawler-policy';
 
-const robotsTxt = `
-User-agent: *
-Allow: /
+export const GET: APIRoute = ({ site }) => {
+    const siteUrl = site?.toString() || import.meta.env?.SITE || SITE_CONFIG.site;
+    const robotsTxt = buildRobotsTxt(siteUrl, resolveCrawlerConfig(SITE_CONFIG));
 
-Sitemap: ${import.meta.env.SITE}/sitemap.xml
-# LLM Context: ${import.meta.env.SITE}/llms.txt
-`.trim();
-
-export const GET: APIRoute = () => {
     return new Response(robotsTxt, {
         headers: {
             'Content-Type': 'text/plain; charset=utf-8',

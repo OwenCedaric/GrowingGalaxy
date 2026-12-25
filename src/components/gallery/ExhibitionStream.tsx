@@ -1,15 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import type { PhotoEntry } from '@/types/photo';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-    RiCloseLine,
-    RiArrowLeftLine,
-    RiArrowRightLine,
-    RiLayoutGridLine,
-    RiFocusLine,
-    RiFullscreenLine,
-} from '@remixicon/react';
+import { motion, AnimatePresence } from 'motion/react';
+import Lightbox from '@/components/ui/Lightbox';
+import { toViewTransitionIdent } from '@/utils/view-transition';
+import { RiArrowLeftLine, RiArrowRightLine, RiLayoutGridLine, RiFocusLine, RiFullscreenLine } from '@remixicon/react';
 
 interface ExhibitionStreamProps {
     photo: PhotoEntry;
@@ -23,21 +17,14 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
     const [viewMode, setViewMode] = useState<'stage' | 'wall'>('stage');
     const [activeIndex, setActiveIndex] = useState(0);
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-    const [mounted, setMounted] = useState(false);
     const filmstripRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        setMounted(true);
-    }, []);
-
-    const openLightbox = (index: number) => {
+    const openLightbox = useCallback((index: number) => {
         setLightboxIndex(index);
-        document.body.style.overflow = 'hidden';
-    };
+    }, []);
 
     const closeLightbox = useCallback(() => {
         setLightboxIndex(null);
-        document.body.style.overflow = '';
     }, []);
 
     const prevImage = useCallback(() => {
@@ -48,32 +35,17 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
         setActiveIndex((prev) => (prev < images.length - 1 ? prev + 1 : 0));
     }, [images.length]);
 
-    const prevLightbox = useCallback(() => {
-        if (lightboxIndex === null) return;
-        setLightboxIndex((prev) => (prev! > 0 ? prev! - 1 : images.length - 1));
-    }, [lightboxIndex, images.length]);
-
-    const nextLightbox = useCallback(() => {
-        if (lightboxIndex === null) return;
-        setLightboxIndex((prev) => (prev! < images.length - 1 ? prev! + 1 : 0));
-    }, [lightboxIndex, images.length]);
-
-    // Keyboard controls for both stage view and lightbox
+    // Keyboard controls for stage view (Lightbox handles keyboard when open)
     useEffect(() => {
+        if (lightboxIndex !== null || viewMode !== 'stage') return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (lightboxIndex !== null) {
-                if (e.key === 'Escape') closeLightbox();
-                if (e.key === 'ArrowLeft') prevLightbox();
-                if (e.key === 'ArrowRight') nextLightbox();
-            } else if (viewMode === 'stage') {
-                if (e.key === 'ArrowLeft') prevImage();
-                if (e.key === 'ArrowRight') nextImage();
-            }
+            if (e.key === 'ArrowLeft') prevImage();
+            if (e.key === 'ArrowRight') nextImage();
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [lightboxIndex, closeLightbox, prevLightbox, nextLightbox, viewMode, prevImage, nextImage]);
+    }, [lightboxIndex, viewMode, prevImage, nextImage]);
 
     // Scroll active thumbnail into view in filmstrip
     useEffect(() => {
@@ -92,7 +64,7 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
     return (
         <div className="w-full flex flex-col">
             {/* Top Navigation Bar: Back Link on Left, Mode Switcher on Right */}
-            <div className="flex items-center justify-between mb-8 sm:mb-12">
+            <div className="flex items-center justify-between mb-8 sm:mb-12" data-pagefind-ignore>
                 <a
                     href="/gallery"
                     className="inline-flex items-center gap-2 text-xs font-mono tracking-wider text-secondary-text/70 hover:text-primary-text transition-colors duration-200 group"
@@ -138,13 +110,21 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                         {photo.location || 'Visual Archive'}
                     </span>
                 </div>
-                <h1 className="font-serif text-3xl sm:text-4xl md:text-5xl font-normal text-primary-text tracking-tight mb-3">
+                <h1
+                    className="font-serif text-3xl sm:text-4xl md:text-5xl font-normal text-primary-text tracking-tight mb-3"
+                    style={{ viewTransitionName: toViewTransitionIdent('gallery-title', photo.slug) }}
+                >
                     {photo.name}
                 </h1>
-                <div className="flex items-center gap-2.5 text-xs sm:text-[13px] font-mono text-secondary-text/65 flex-wrap">
+                <div
+                    className="flex items-center gap-2.5 text-xs sm:text-[13px] font-mono text-secondary-text/65 flex-wrap"
+                    data-pagefind-ignore
+                >
                     {photo.date && <span>{photo.date}</span>}
                     {photo.date && <span>·</span>}
-                    <span>{images.length} {images.length === 1 ? 'FRAME' : 'FRAMES'}</span>
+                    <span>
+                        {images.length} {images.length === 1 ? 'FRAME' : 'FRAMES'}
+                    </span>
                     {photo.author && (
                         <>
                             <span>·</span>
@@ -155,7 +135,8 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                         <>
                             <span>·</span>
                             <span className="text-black dark:text-white font-medium">
-                                FRAME {String(activeIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
+                                FRAME {String(activeIndex + 1).padStart(2, '0')} /{' '}
+                                {String(images.length).padStart(2, '0')}
                             </span>
                         </>
                     )}
@@ -166,7 +147,14 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
             {viewMode === 'stage' && (
                 <div className="flex flex-col gap-6 sm:gap-8 w-full">
                     {/* Main Stage Canvas: Pure transparent background, photo stands directly on page canvas with zero dirty letterbox box */}
-                    <div className="relative w-full h-[55vh] sm:h-[65vh] md:h-[75vh] max-h-[820px] flex items-center justify-center bg-transparent rounded-xl overflow-hidden group">
+                    <div
+                        className="relative w-full h-[55vh] sm:h-[65vh] md:h-[75vh] max-h-[820px] flex items-center justify-center bg-transparent rounded-xl overflow-hidden group"
+                        style={
+                            activeIndex === 0
+                                ? { viewTransitionName: toViewTransitionIdent('gallery-cover', photo.slug) }
+                                : undefined
+                        }
+                    >
                         <AnimatePresence mode="wait">
                             <motion.div
                                 key={activeIndex}
@@ -192,15 +180,17 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                         {images.length > 1 && (
                             <>
                                 <button
+                                    type="button"
                                     onClick={prevImage}
-                                    className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/90 dark:bg-black/90 hover:bg-white dark:hover:bg-black text-black/80 hover:text-black dark:text-white/80 dark:hover:text-white border border-black/10 dark:border-white/10 shadow-lg backdrop-blur-md transition-all opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+                                    className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/90 dark:bg-black/90 hover:bg-white dark:hover:bg-black text-black/80 hover:text-black dark:text-white/80 dark:hover:text-white border border-black/10 dark:border-white/10 shadow-lg backdrop-blur-md transition-all opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer z-10"
                                     aria-label="Previous Frame"
                                 >
                                     <RiArrowLeftLine className="w-4 h-4" />
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={nextImage}
-                                    className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/90 dark:bg-black/90 hover:bg-white dark:hover:bg-black text-black/80 hover:text-black dark:text-white/80 dark:hover:text-white border border-black/10 dark:border-white/10 shadow-lg backdrop-blur-md transition-all opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+                                    className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/90 dark:bg-black/90 hover:bg-white dark:hover:bg-black text-black/80 hover:text-black dark:text-white/80 dark:hover:text-white border border-black/10 dark:border-white/10 shadow-lg backdrop-blur-md transition-all opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer z-10"
                                     aria-label="Next Frame"
                                 >
                                     <RiArrowRightLine className="w-4 h-4" />
@@ -210,13 +200,21 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
 
                         {/* Zoom button on stage */}
                         <button
+                            type="button"
                             onClick={() => openLightbox(activeIndex)}
-                            className="absolute bottom-3 right-3 p-1.5 px-3 rounded-full bg-white/90 dark:bg-black/90 hover:bg-white dark:hover:bg-black text-black/80 dark:text-white/80 border border-black/10 dark:border-white/10 backdrop-blur-md transition-all opacity-0 group-hover:opacity-100 cursor-pointer text-[10px] font-mono uppercase tracking-wider flex items-center gap-1.5 shadow-md z-10"
+                            className="absolute bottom-3 right-3 p-1.5 px-3 rounded-full bg-white/90 dark:bg-black/90 hover:bg-white dark:hover:bg-black text-black/80 dark:text-white/80 border border-black/10 dark:border-white/10 backdrop-blur-md transition-all opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer text-[10px] font-mono uppercase tracking-wider flex items-center gap-1.5 shadow-md z-10"
                         >
                             <RiFullscreenLine className="w-3 h-3" />
                             <span>Expand</span>
                         </button>
                     </div>
+
+                    {/* Frame Caption from photo-parser description */}
+                    {currentImage.description && (
+                        <p className="text-center text-xs sm:text-sm font-sans font-light text-secondary-text dark:text-zinc-300 max-w-2xl mx-auto leading-relaxed px-2">
+                            {currentImage.description}
+                        </p>
+                    )}
 
                     {/* Centered Filmstrip: Preserves natural aspect ratio without forced cropping */}
                     {images.length > 1 && (
@@ -234,7 +232,7 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                                             className={`relative shrink-0 h-14 sm:h-16 md:h-18 rounded-md overflow-hidden transition-all duration-300 cursor-pointer border p-0.5 flex items-center justify-center bg-black/[0.02] dark:bg-white/[0.02] ${
                                                 isActive
                                                     ? 'border-black dark:border-white ring-2 ring-black/20 dark:ring-white/20 scale-[1.04] opacity-100 shadow-md'
-                                                    : 'border-black/10 dark:border-white/10 opacity-40 hover:opacity-80'
+                                                    : 'border-black/10 dark:border-white/10 opacity-65 hover:opacity-100'
                                             }`}
                                         >
                                             <img
@@ -261,10 +259,12 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
             {viewMode === 'wall' && (
                 <div className="columns-1 sm:columns-2 lg:columns-3 gap-6 w-full pt-2">
                     {images.map((img, idx) => (
-                        <div
+                        <button
                             key={idx}
+                            type="button"
                             onClick={() => openLightbox(idx)}
-                            className="group relative mb-6 break-inside-avoid overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-white/40 dark:bg-black/40 backdrop-blur-sm cursor-zoom-in transition-all duration-300 hover:border-black/20 dark:hover:border-white/20 hover:-translate-y-1 select-none flex items-center justify-center"
+                            aria-label={img.alt || `Open frame ${idx + 1} of ${name}`}
+                            className="w-full text-left group relative mb-6 break-inside-avoid overflow-hidden rounded-xl border border-black/[0.08] dark:border-white/10 bg-white/40 dark:bg-black/40 backdrop-blur-sm cursor-zoom-in transition-all duration-300 hover:border-black/20 dark:hover:border-white/20 hover:-translate-y-1 select-none flex items-center justify-center"
                         >
                             <img
                                 src={img.url}
@@ -275,98 +275,23 @@ export const ExhibitionStream: React.FC<ExhibitionStreamProps> = ({ photo }) => 
                                 className="w-full h-auto object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
                             />
                             {/* Discreet frame counter badge on hover */}
-                            <div className="absolute bottom-3 right-3 font-mono text-[10px] uppercase tracking-wider bg-black/60 dark:bg-black/75 backdrop-blur-md text-white/90 px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+                            <div className="absolute bottom-3 right-3 font-mono text-[10px] uppercase tracking-wider bg-black/60 dark:bg-black/75 backdrop-blur-md text-white/90 px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 pointer-events-none">
                                 // {String(idx + 1).padStart(2, '0')}
                             </div>
-                        </div>
+                        </button>
                     ))}
                 </div>
             )}
 
-            {/* Minimalist Fullscreen Lightbox (Follows Light/Dark Mode, rendered in body portal outside all stacking contexts) */}
-            {mounted && createPortal(
-                <AnimatePresence>
-                    {lightboxIndex !== null && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.18 }}
-                            className="fixed inset-0 z-[100] flex items-center justify-center bg-white/98 dark:bg-black/98 backdrop-blur-xl p-4 sm:p-8"
-                            onClick={closeLightbox}
-                        >
-                            {/* Lightbox Controls */}
-                            <div
-                                className="absolute top-0 left-0 right-0 p-5 sm:p-7 flex items-center justify-between z-20 font-mono text-xs text-black/60 dark:text-white/60 select-none"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <div className="flex items-center gap-2">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-black/40 dark:bg-white/40"></span>
-                                    <span>
-                                        {String(lightboxIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
-                                    </span>
-                                </div>
-
-                                <button
-                                    onClick={closeLightbox}
-                                    className="p-2 -mr-2 text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white transition-colors cursor-pointer"
-                                    aria-label="Close Lightbox"
-                                >
-                                    <RiCloseLine className="w-5 h-5" />
-                                </button>
-                            </div>
-
-                            {/* Navigation Arrows in Lightbox */}
-                            {images.length > 1 && (
-                                <>
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            prevLightbox();
-                                        }}
-                                        className="cursor-pointer absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 text-black/70 hover:text-black dark:text-white/70 dark:hover:text-white transition-colors z-20 backdrop-blur-sm"
-                                        aria-label="Previous Image"
-                                    >
-                                        <RiArrowLeftLine className="w-5 h-5" />
-                                    </button>
-
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            nextLightbox();
-                                        }}
-                                        className="cursor-pointer absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20 text-black/70 hover:text-black dark:text-white/70 dark:hover:text-white transition-colors z-20 backdrop-blur-sm"
-                                        aria-label="Next Image"
-                                    >
-                                        <RiArrowRightLine className="w-5 h-5" />
-                                    </button>
-                                </>
-                            )}
-
-                            {/* Lightbox Image: Adapts perfectly to portrait, landscape, square or panorama */}
-                            <div
-                                className="relative max-w-full max-h-[85vh] flex flex-col items-center justify-center"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <AnimatePresence mode="wait">
-                                    <motion.img
-                                        key={`lightbox-${lightboxIndex}`}
-                                        src={images[lightboxIndex].url}
-                                        alt={images[lightboxIndex].alt || name}
-                                        initial={{ opacity: 0, scale: 0.98 }}
-                                        animate={{ opacity: 1, scale: 1 }}
-                                        exit={{ opacity: 0, scale: 0.98 }}
-                                        transition={{ duration: 0.15 }}
-                                        referrerPolicy="no-referrer"
-                                        className="max-w-[92vw] max-h-[85vh] w-auto h-auto object-contain select-none shadow-2xl shadow-black/10 dark:shadow-none"
-                                    />
-                                </AnimatePresence>
-                            </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>,
-                document.body
-            )}
+            {/* Shared Accessible Fullscreen Lightbox */}
+            <Lightbox
+                isOpen={lightboxIndex !== null}
+                items={images}
+                currentIndex={lightboxIndex ?? 0}
+                fallbackTitle={name}
+                onClose={closeLightbox}
+                onIndexChange={setLightboxIndex}
+            />
         </div>
     );
 };
