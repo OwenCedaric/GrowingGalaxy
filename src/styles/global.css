@@ -235,36 +235,30 @@
         filter: invert(0.92) hue-rotate(180deg) contrast(1.04);
     }
 
-    /* Search highlight styling (Editorial Underline with Ambient Tint) */
+    /* Search highlight styling (Soft Pill without harsh underline) */
     .search-excerpt mark,
     .prose mark {
-        background-color: rgba(0, 0, 0, 0.04) !important;
+        background-color: rgba(0, 0, 0, 0.065) !important;
         color: var(--color-primary-text) !important;
         font-weight: 600 !important;
-        padding: 0.08em 0.3em !important;
+        padding: 0.05em 0.28em !important;
         border-radius: 0.25rem !important;
-        text-decoration: underline !important;
-        text-underline-offset: 3.5px !important;
-        text-decoration-thickness: 1.5px !important;
-        text-decoration-color: rgba(0, 0, 0, 0.5) !important;
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        text-decoration: none !important;
+        transition: background-color 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     .dark .search-excerpt mark,
     .dark .prose mark {
-        background-color: rgba(255, 255, 255, 0.1) !important;
+        background-color: rgba(255, 255, 255, 0.14) !important;
         color: var(--color-primary-text-dark) !important;
-        text-decoration-color: rgba(255, 255, 255, 0.65) !important;
     }
 
     .card-spotlight:hover .search-excerpt mark {
-        background-color: rgba(0, 0, 0, 0.07) !important;
-        text-decoration-color: rgba(0, 0, 0, 0.85) !important;
+        background-color: rgba(0, 0, 0, 0.1) !important;
     }
 
     .dark .card-spotlight:hover .search-excerpt mark {
-        background-color: rgba(255, 255, 255, 0.16) !important;
-        text-decoration-color: rgba(255, 255, 255, 0.95) !important;
+        background-color: rgba(255, 255, 255, 0.2) !important;
     }
 
     /* Safari Theme-Switch Repaint Fix */

@@ -376,13 +376,12 @@ export default function SearchResults({ suggestedTags = [], recentPosts = [] }: 
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
-                            className="flex flex-col gap-4 w-full"
+                            className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.08] w-full"
                         >
                             {[1, 2, 3].map((i) => (
-                                <div
-                                    key={i}
-                                    className="w-full h-36 rounded-2xl p-6 animate-pulse bg-black/[0.04] dark:bg-white/[0.05] border border-black/5 dark:border-white/5"
-                                />
+                                <div key={i} className="py-5 first:pt-2">
+                                    <div className="w-full h-24 rounded-xl animate-pulse bg-black/[0.03] dark:bg-white/[0.04]" />
+                                </div>
                             ))}
                         </motion.div>
                     ) : trimmedQuery !== '' && allDocs.length > 0 ? (
@@ -392,7 +391,7 @@ export default function SearchResults({ suggestedTags = [], recentPosts = [] }: 
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -8 }}
                             transition={{ duration: 0.3 }}
-                            className="flex flex-col gap-4 sm:gap-5 w-full"
+                            className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.08] w-full"
                         >
                             {visibleDocs.length > 0 ? (
                                 visibleDocs.map((doc, index) => {
@@ -400,24 +399,28 @@ export default function SearchResults({ suggestedTags = [], recentPosts = [] }: 
                                     const isExpanded = Boolean(expandedDocs[doc.key]);
                                     const visibleFragments = isExpanded ? doc.fragments : doc.fragments.slice(0, 1);
                                     const extraCount = doc.fragments.length - 1;
-                                    const barWidth = Math.max(12, Math.min(100, Math.round(doc.relativeScore * 100)));
                                     const isHighMatch = doc.relativeScore >= HIGH_MATCH_RATIO;
 
                                     return (
-                                        <FadeContent key={doc.key} delay={index * 50} duration={450} className="w-full">
-                                            <SpotlightCard className="p-5 sm:p-6 border border-black/[0.08] dark:border-white/10 hover:border-black/20 dark:hover:border-white/25 bg-white/50 dark:bg-white/[0.02] group transition-all duration-300">
+                                        <FadeContent
+                                            key={doc.key}
+                                            delay={index * 50}
+                                            duration={450}
+                                            className="w-full py-2.5 sm:py-3 first:pt-0"
+                                        >
+                                            <SpotlightCard className="px-3.5 py-4 sm:px-4 sm:py-4.5 -mx-3.5 sm:-mx-4 rounded-xl bg-transparent hover:bg-black/[0.025] dark:hover:bg-white/[0.035] group transition-colors duration-200">
                                                 {/* Full-card clickable overlay link */}
                                                 <a
                                                     href={doc.url}
-                                                    className="absolute inset-0 z-10 rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/50 dark:focus-visible:ring-white/60"
+                                                    className="absolute inset-0 z-10 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40 dark:focus-visible:ring-white/50"
                                                     aria-label={`Open ${doc.title}`}
                                                 />
 
-                                                <article className="flex flex-col gap-3.5 relative z-20 pointer-events-none w-full">
+                                                <article className="flex flex-col gap-2.5 relative z-20 pointer-events-none w-full">
                                                     {/* Zone 1: Clean Metadata Strip */}
                                                     <div className="flex items-center justify-between gap-3">
                                                         <div className="flex items-center gap-2.5 flex-wrap text-[11px] font-mono">
-                                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] uppercase tracking-widest bg-black/[0.05] dark:bg-white/[0.09] text-primary-text dark:text-zinc-200">
+                                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] uppercase tracking-widest bg-black/[0.045] dark:bg-white/[0.08] text-primary-text dark:text-zinc-200">
                                                                 <ScopeIcon className="w-2.5 h-2.5 text-accent dark:text-white" />
                                                                 <span>{doc.scopeLabel}</span>
                                                             </span>
@@ -433,30 +436,15 @@ export default function SearchResults({ suggestedTags = [], recentPosts = [] }: 
                                                             )}
                                                         </div>
 
-                                                        <div className="flex items-center gap-2 shrink-0">
-                                                            <div
-                                                                className="hidden sm:block w-12 h-1 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden"
-                                                                aria-hidden="true"
-                                                            >
-                                                                <div
-                                                                    className={`h-full rounded-full transition-all duration-300 ${
-                                                                        isHighMatch
-                                                                            ? 'bg-primary-text dark:bg-white'
-                                                                            : 'bg-black/40 dark:bg-white/45'
-                                                                    }`}
-                                                                    style={{ width: `${barWidth}%` }}
-                                                                />
-                                                            </div>
-                                                            <span
-                                                                className={`text-[11px] font-mono tabular-nums tracking-wider ${
-                                                                    isHighMatch
-                                                                        ? 'text-primary-text dark:text-white font-medium'
-                                                                        : 'text-secondary-text dark:text-zinc-400'
-                                                                }`}
-                                                            >
-                                                                {doc.matchCount} {doc.matchCount === 1 ? 'hit' : 'hits'}
-                                                            </span>
-                                                        </div>
+                                                        <span
+                                                            className={`shrink-0 text-[11px] font-mono tabular-nums tracking-wider ${
+                                                                isHighMatch
+                                                                    ? 'text-primary-text/80 dark:text-zinc-200 font-medium'
+                                                                    : 'text-secondary-text dark:text-zinc-400'
+                                                            }`}
+                                                        >
+                                                            {doc.matchCount} {doc.matchCount === 1 ? 'hit' : 'hits'}
+                                                        </span>
                                                     </div>
 
                                                     {/* Zone 2: Clean Document Title */}
@@ -464,11 +452,11 @@ export default function SearchResults({ suggestedTags = [], recentPosts = [] }: 
                                                         <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-primary-text dark:text-white leading-snug group-hover:text-black dark:group-hover:text-white transition-colors">
                                                             {doc.title}
                                                         </h2>
-                                                        <RiArrowRightUpLine className="w-4 h-4 shrink-0 mt-1 text-secondary-text/60 dark:text-zinc-400 group-hover:text-primary-text dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200" />
+                                                        <RiArrowRightUpLine className="w-4 h-4 shrink-0 mt-1 text-secondary-text/40 dark:text-zinc-500 group-hover:text-primary-text dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200" />
                                                     </div>
 
                                                     {/* Zone 3: Structured Fragment Previews */}
-                                                    <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] space-y-3">
+                                                    <div className="pt-0.5 space-y-2.5">
                                                         {visibleFragments.map((frag) => (
                                                             <div key={frag.key} className="space-y-1.5">
                                                                 {(frag.section ||
